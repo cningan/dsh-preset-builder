@@ -16,7 +16,7 @@ import { canonicalConfig, configFieldDiff, configFields, diffPresetRows, flatten
 import { evaluateExpression, resolvePluginConfig, resolveValue } from '../bundle/lib/expressions.mjs'
 import { CORRECT_WINDOW, INPUT_WINDOW, rememberOffset, rememberScroll, shouldApply, shouldRemember } from '../bundle/lib/scroll-memory.mjs'
 import { mergeCustomRows } from '../bundle/lib/presets.mjs'
-import { annotateSpec, describeSchema, fieldsFromCatalog, flattenSpec, interfaceFields, referenceFields, splitCatalog } from '../bundle/lib/schema-doc.mjs'
+import { annotateSpec, describeSchema, fieldsFromCatalog, flattenSpec, interfaceFields, referenceFields, splitCatalog, zodSchemaNode } from '../bundle/lib/schema-doc.mjs'
 
 let passed = 0
 function test(name, fn) {
@@ -871,6 +871,24 @@ test('reference selection is one total function over its three sources', () => {
   assert.deepEqual(none.fields, [])
   // A section that only carries a type alias offers no field list either.
   assert.equal(referenceFields(null, { interfaces: new Map() }).source, 'none')
+})
+
+
+test('a zod-declared Config is projected into the same field tree', () => {
+  const number = { _def: { typeName: 'ZodNumber', checks: [{ kind: 'min', value: 1 }] }, description: '队列上限' }
+  const mode = { _def: { typeName: 'ZodEnum', values: ['a', 'b'] } }
+  const optional = { _def: { typeName: 'ZodOptional', innerType: { _def: { typeName: 'ZodString' } } } }
+  const withDefault = { _def: { typeName: 'ZodDefault', defaultValue: () => 2, innerType: number } }
+  const object = { _def: { typeName: 'ZodObject' }, shape: { limit: withDefault, mode, note: optional } }
+  const rows = flattenSpec(describeSchema(zodSchemaNode(object)))
+  assert.deepEqual(rows.map((row) => [row.path, row.type, row.required]), [['limit', 'number', false], ['mode', '"a" | "b"', true], ['note', 'string', false]])
+  assert.equal(rows[0].description, '队列上限')
+  assert.equal(rows[0].min, 1)
+  assert.equal(rows[0].default, 2)
+  assert.deepEqual(rows[1].values, ['a', 'b'])
+  // Anything that is neither schemastery nor zod stays unknown.
+  assert.equal(zodSchemaNode({}), null)
+  assert.equal(zodSchemaNode({ _def: { typeName: 'ZodPromise' } }), null)
 })
 
 console.log(`\n${passed} checks passed`)

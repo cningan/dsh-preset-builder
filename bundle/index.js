@@ -11,7 +11,7 @@ import { createRequire } from 'node:module'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import Schema from '@deepseek-ai/schemastery'
-import { referenceFields, splitCatalog } from './lib/schema-doc.mjs'
+import { referenceFields, splitCatalog, zodSchemaNode } from './lib/schema-doc.mjs'
 import { evaluateExpression, resolvePluginConfig } from './lib/expressions.mjs'
 import { addInactiveBundlePackages, addPresetOnlyPackages, buildInventory } from './lib/inventory.mjs'
 import {
@@ -190,6 +190,28 @@ function schemaFromEntry(ctx, rowId, name) {
   return byName
 }
 
+/** The package manifest, when the package exports it. */
+async function packageManifest(ctx, name) {
+  try {
+    const url = resolveModuleUrl(`${name}/package.json`, patchPathOf(ctx))
+    if (url === null) return null
+    return JSON.parse(await readFile(fileURLToPath(url), 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+/** Whether a package can be imported as a root module at all. */
+function hasRootEntry(manifest) {
+  if (manifest === null || typeof manifest !== 'object') return false
+  if (typeof manifest.main === 'string' && manifest.main.length > 0) return true
+  if (typeof manifest.exports === 'string') return true
+  if (manifest.exports !== null && typeof manifest.exports === 'object') {
+    return Object.hasOwn(manifest.exports, '.')
+  }
+  return false
+}
+
 /**
  * Resolve one row's Config schema.
  *
@@ -206,13 +228,21 @@ async function loadConfigSchema(ctx, rowId, name) {
     try {
       const url = resolveModuleUrl(name, patchPathOf(ctx))
       if (url === null) {
-        result = { schema: null, error: `cannot resolve ${name} from the profile` }
+        // A package that exists but has no root entry (CLI bins, build-only
+        // payloads) can never be a loader row; that is not a broken reference.
+        const manifest = await packageManifest(ctx, name)
+        result = manifest !== null && !hasRootEntry(manifest)
+          ? { schema: null, error: null, notPlugin: true }
+          : { schema: null, error: `cannot resolve ${name} from the profile` }
       } else {
         const module = await import(url)
         const candidate = module?.Config ?? module?.default?.Config
-        result = typeof candidate === 'function' && typeof candidate.toJSON === 'function'
-          ? { schema: candidate, error: null }
-          : { schema: null, error: null }
+        // Schemastery schemas are callable nodes; zod-declared configs are
+        // plain objects. Both describe the same thing, so both count.
+        const schema = typeof candidate === 'function' && typeof candidate.toJSON === 'function'
+          ? candidate
+          : zodSchemaNode(candidate)
+        result = { schema, error: null }
       }
     } catch (error) {
       result = { schema: null, error: messageOf(error) }
@@ -261,10 +291,14 @@ async function loadCatalog(ctx, locale) {
 async function referenceOfRow(ctx, rowId, name, locale) {
   const catalog = await loadCatalog(ctx, locale)
   const section = catalog === null ? null : (catalog.get(name) ?? null)
-  const { schema, error } = await loadConfigSchema(ctx, rowId, name)
+  const lookup = await loadConfigSchema(ctx, rowId, name)
+  const { schema, error } = lookup
   const reference = referenceFields(schema, section)
   if (reference.source !== 'none') {
     return { ok: true, source: reference.source, documented: reference.source === 'schema' && section !== null, fields: reference.fields }
+  }
+  if (lookup.notPlugin === true) {
+    return { ok: false, reason: 'not-a-plugin', error: `${name} has no root module, so it cannot be a preset row` }
   }
   if (error === null) {
     return { ok: false, reason: 'no-config', error: `${name} declares nothing configurable` }

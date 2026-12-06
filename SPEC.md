@@ -96,7 +96,7 @@ DSH 的 Agent 预设决定新会话可用的工具与运行方式。当前 Web �
 - **配置表达式（`!!js`）与复制**：`config` 里的 `!!js` 值是数据，`disabled`/`isolate` 上的 `!!js` 是控制，二者处理不同。读取内置预设（`/preset-source`）时按**声明所在文件**求值 config 表达式并落成具体值，因此从官方预设复制出的副本在 profile 补丁里仍然成立（典型例子：Creator 的 `customSkillDirs` 指向 `app.asar` 内的 skills 目录）；控制值保持表达式原样。读外部预设（仅 registry 文档、不知道锚点）时不求值，原样返回。保存前的预挂载用**profile 补丁**作为 `baseUrl`/`ctx` 求值：求不出来就报「哪一行、哪段表达式、什么错误」并阻止保存——这种预设即使写下去也会在挂载时失败；`disabled` 为真的行（含继承的分组禁用）不求值也不校验其 config，因为 Loader 不加载它们。
 - **排序号**：新建预设（空白、复制、简易页复制）取「全部已知预设（`/state` 的官方/外部 + 当前草稿）里的最大 `order` + 1」，没有数字时从 1 开始。官方预设占 1–4，所以首个自建预设是 5；序号仍可手动修改，同一序号按 id 排序。
 - **行配置说明（schema + 生成的配置目录）**：行配置编辑器为每一行提供「配置项说明」。
-  - **字段集来自 schema**：优先读已挂载条目的 `configEditor.configuration()[].entry.fiber.runtime.Config`；仅预设行回退到按 profile patch 位置解析包并读其 `Config` 导出。schema 是权威的「能设置哪些键」——目录里多出来的东西不会出现。插件根本没有导出 schema 时（例如 `dsh-plan-mode` 手写校验配置），退而用配置目录里的声明接口（`PlanModeConfig`）列出字段，此时没有默认值与范围。
+  - **字段集来自 schema**：优先读已挂载条目的 `configEditor.configuration()[].entry.fiber.runtime.Config`；仅预设行回退到按 profile patch 位置解析包并读其 `Config` 导出。schema 是权威的「能设置哪些键」——目录里多出来的东西不会出现。两种声明都认：schemastery（可调用且带 `toJSON`）与 zod（v3 的 `_def.typeName` / v4 的 `_zod.def.type`，读 `shape`、`checks`、`entries`、`defaultValue`）。插件根本没有导出 schema 时（例如 `dsh-plan-mode` 手写校验配置），退而用配置目录里的**名字以 `Config` 结尾**的声明接口列出字段，此时没有默认值与范围；目录里只有构造参数或测试 seam 接口时返回「没有配置项」，不硬凑。
   - **说明来自生成的配置目录**：安装目录里随应用分发的 `@deepseek-ai/dsh/docs/config-catalog.zh.md`（英文界面用 `config-catalog.md`）由源码生成、逐字段带 JSDoc。按 `<!-- BEGIN GENERATED config-catalog:<包名> -->` 标记切出该包一节，解析其中的 `ts config-catalog` 接口块（含 `extends` 继承），再把字段说明按同名字段路径贴到 schema 树上。
   - **渲染**：每个字段显示键名、类型、是否必填、默认值、范围/枚举；简单字段在表单控件下方就地给出说明，完整清单折叠在「配置项说明 · 共 N 项」里，嵌套字段按 `modelPolicies[].provider`、`providers.<键>.baseURL` 这样的路径展示。第三方包没有目录条目时只显示 schema 事实（键、类型、默认值、范围）。
   - **只读且本地**：不生成、不改写任何配置，不调用模型、不发网络请求。
@@ -154,7 +154,7 @@ DSH 的 Agent 预设决定新会话可用的工具与运行方式。当前 Web �
 
 ## 备注
 
-- 全量核对（0.9.0，本机安装 338 个官方包）：148 个导出 Config schema、184 个没有配置、1 个（`dsh-plan-mode`）走配置目录；另有 5 个无法导入——`@deepseek-ai/dsh`（只有 bin）、`dsh-web-frontend`（只导出 dist）、`node-addon-system`（只有子路径导出）、`libreoffice-kit-win32-x64`（原生载荷）、`dsh-desktop-host`（主机引导，导入即调 Electron）。这 5 个都没有可作为预设行的根入口，不构成配置说明的缺口。
+- 全量核对（0.9.0，本机安装 338 个官方包）：149 个导出 Config schema（含 zod 声明的 `dsh-action-cards`）、183 个没有配置、1 个（`dsh-plan-mode`）走配置目录；4 个「不是插件」——`@deepseek-ai/dsh`（只有 bin）、`dsh-web-frontend`（只导出 dist）、`node-addon-system`（只有子路径导出）、`libreoffice-kit-win32-x64`（原生载荷），它们没有根模块入口，不构成预设行；仅 `dsh-desktop-host` 因导入即调 Electron 报「读不到」，它是桌面引导包，不是插件。
 - 行配置说明只读且纯本地：读插件导出的 Config schema 与安装目录里的配置目录文档，不调用模型、不发网络请求。说明文字是插件作者写下的源码注释（官方包多为英文）；第三方包没有目录条目时只显示键、类型、默认值与范围。
 - 未开 Bundle 的冲突只能提示，不能阻止用户之后在 profile 层启用该 bundle；启用后如果预设仍声明同一模块，重复挂载需要用户自行处理。发现范围仅限 profile 的直接依赖；未安装或非直接依赖的 bundle 不会出现在抽屉。
 - 预设声明 schema 只有 `id`、`name`、`description`、`order`、`plugins`，没有图标字段；工作台内不使用自定义图标。

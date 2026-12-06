@@ -150,6 +150,7 @@ window.__ModuleLoader__.load({
       configRefDefault: '默认',
       configRefNone: '这个插件不需要配置：它没有导出 Config，配置目录里也没有它的声明。',
       configRefUnreadable: '读不到这个插件的配置声明（模块没能加载）。这通常说明它未安装或版本不匹配，而不是它没有配置项。',
+      configRefNotPlugin: '这个包没有根模块入口（通常是 CLI 或构建产物），不能作为预设行。',
       platformReadonly: '平台条件行，开关只读',
       disabledLabel: '已禁用',
       conditional: '条件启用',
@@ -386,6 +387,7 @@ window.__ModuleLoader__.load({
       configRefDefault: 'default',
       configRefNone: 'This plugin has nothing to configure: it exposes no Config and the catalog declares none.',
       configRefUnreadable: 'The plugin module could not be loaded, so its config declaration could not be read. That usually means it is missing or out of step with this installation — not that it has no config.',
+      configRefNotPlugin: 'This package has no root module entry (a CLI or build payload), so it cannot be a preset row.',
       platformReadonly: 'Platform-conditional row: read-only',
       disabledLabel: 'disabled',
       conditional: 'conditional',
@@ -1670,7 +1672,9 @@ window.__ModuleLoader__.load({
           ? null
           : reference.ok === false
             ? h('div', { style: { ...styles.muted, fontSize: 11, marginTop: 2, lineHeight: 1.5 } },
-                t(reference.reason === 'unreadable' ? 'configRefUnreadable' : 'configRefNone'))
+                t(reference.reason === 'unreadable'
+                  ? 'configRefUnreadable'
+                  : reference.reason === 'not-a-plugin' ? 'configRefNotPlugin' : 'configRefNone'))
             : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, marginTop: 2, paddingTop: 6, borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)' } },
                 h('button', {
                   type: 'button',

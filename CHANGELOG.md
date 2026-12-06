@@ -4,8 +4,9 @@
 
 - **新增：配置项说明**。行配置编辑器里，简单字段下方就地显示该字段的说明；底部「配置项说明 · 共 N 项」展开后是这一行接受的全部配置项——键名、类型、是否必填、默认值、范围/枚举、说明；嵌套字段按 `modelPolicies[].provider`、`providers.<键>.baseURL` 这样的路径展示。
 - **两个来源**：键集来自插件自己的 Config schema（已挂载行直接用 runtime 上的 schema，仅预设行回退到解析包导出的 `Config`），是权威的「能设置哪些键」；文字说明来自安装目录里随应用分发的生成配置目录 `@deepseek-ai/dsh/docs/config-catalog.zh.md`（英文界面用 `config-catalog.md`），按包切段、解析其中的 `ts config-catalog` 接口块（含 `extends` 继承），再按字段路径贴到 schema 树上。第三方包没有目录条目时只显示 schema 事实。
-- **没有 schema 的插件也能看**：像 `dsh-plan-mode` 这样手写校验、不导出 schemastery `Config` 的包，退回用配置目录里的声明接口（`PlanModeConfig`）列字段；此时只有类型、必填与说明，没有默认值与范围。
-- **可审计的覆盖**：`GET /plugins/preset-studio/config-reference/audit` 一次列出当前 profile 全部行的分类。本机实测 206 行：115 行来自 schema、1 行来自配置目录、90 行 `no-config`（插件确实没有配置项）、0 行 `unreadable`。`unreadable` 表示模块没能加载，是真问题，宿主会按模块名记一次 warn；`no-config` 不再被误报成「读不到 schema」。
+- **没有 schema 的插件也能看**：像 `dsh-plan-mode` 这样手写校验、不导出 schemastery `Config` 的包，退回用配置目录里名字以 `Config` 结尾的声明接口（`PlanModeConfig`）列字段；此时只有类型、必填与说明，没有默认值与范围。目录里只有构造参数/测试 seam 接口时不硬凑，直接当作「没有配置项」。
+- **zod 声明的 Config 也认**：`dsh-action-cards` 用 zod（4.x）声明 Config，`export const Config` 不是可调用的 schemastery schema，此前会被误判成「没有配置」。现在适配 zod v3/v4：读 `shape`、`checks`（min/max）、`entries`（enum）、`defaultValue`，把它投影成与 schemastery 相同的字段树。
+- **可审计的覆盖**：`GET /plugins/preset-studio/config-reference/audit` 一次列出当前 profile 全部行的分类。全量核对安装里 338 个官方包：149 个 `schema`、1 个 `catalog`、183 个 `no-config`、4 个 `not-a-plugin`（没有根模块入口：CLI/构建产物/原生载荷）、1 个 `unreadable`（`dsh-desktop-host`，桌面引导包，导入即调 Electron）。profile 内的 206 行仍是 0 个 `unreadable`。`unreadable` 表示模块没能加载，是真问题，宿主会按模块名记一次 warn；`no-config` 不再被误报成「读不到 schema」。
 - 最初实现的「用一句话生成 config 草稿」方向不对，已整体移除，不保留任何模型调用。
 - **加固：写盘前校验渲染出的 YAML**（上游 issue #2 的尾部风险）。保存先写文件再 reconcile，若宿主在两步之间异常退出，回滚来不及执行，坏文件会留在磁盘上、之后每次启动都在同一行 parse 失败。现在 `applyTextAndReconcile()` 与锁定写入在落盘前先解析一遍渲染结果，解析不过就拒绝写入而不是覆盖已有文件。
 - **回归测试：块标量正文**（上游 issue #2）。issue 报的是 0.7.0 的逐行归属判定把人设 `prefix: |` 正文里的 `## 标题` 当成外来注释搬出托管块；0.8.0 改成内容定位后该故障已不可复现（同一复现脚本在 v0.7.0 上确实产出非法 YAML，在当前代码上通过且幂等）。补三条回归：Markdown 标题正文、清单式提示词（含 `- ` 开头行与 `# locks:` 行）、折叠标量 `>-`，断言写回后仍是合法 YAML、正文留在块内、二次保存不动。

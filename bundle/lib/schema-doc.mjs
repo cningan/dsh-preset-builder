@@ -131,7 +131,7 @@ function parseFields(body) {
       continue
     }
     if (line.startsWith('*')) { doc.push(line); continue }
-    const field = /^([A-Za-z_$][\w$]*)(\?)?\s*:\s*(.+)$/.exec(line)
+    const field = /^(?:readonly\s+)?([A-Za-z_$][\w$]*)(\?)?\s*:\s*(.+)$/.exec(line)
     if (field === null) continue
     let type = field[3].trim()
     // A union or generic type may continue on the next line.
@@ -199,16 +199,11 @@ export function pickConfigInterface(section) {
   const names = [...section.interfaces.keys()]
   if (names.length === 0) return null
   if (names.includes('Config')) return 'Config'
+  // Only a name that says "this is a config type" counts. A package's catalog
+  // section may document constructor internals or test seams instead; showing
+  // those as config would be worse than showing nothing.
   const configs = names.filter((name) => name.endsWith('Config'))
-  if (configs.length > 0) return configs[0]
-  let best = names[0]
-  let bestSize = -1
-  for (const name of names) {
-    const fields = interfaceFields(section, name)
-    const size = fields === null ? 0 : fields.size
-    if (size > bestSize) { best = name; bestSize = size }
-  }
-  return best
+  return configs.length > 0 ? configs[0] : null
 }
 
 /**
@@ -354,4 +349,127 @@ export function referenceFields(schema, section) {
     if (fields !== null) return { source: 'catalog', fields }
   }
   return { source: 'none', fields: [] }
+}
+
+/* ---------- zod-declared configs (v3 and v4) ---------- */
+
+const ZOD_SCALARS = new Set([
+  'string', 'number', 'boolean', 'bigint', 'unknown', 'any', 'null', 'undefined', 'void', 'never', 'date', 'symbol',
+])
+
+/** Read a zod schema's internal definition, whichever major produced it. */
+function zodDef(schema) {
+  if (schema === null || typeof schema !== 'object') return null
+  const v4 = schema._zod?.def
+  if (v4 !== null && typeof v4 === 'object' && typeof v4.type === 'string') return { version: 4, def: v4 }
+  const v3 = schema._def
+  if (v3 !== null && typeof v3 === 'object' && typeof v3.typeName === 'string') return { version: 3, def: v3 }
+  return null
+}
+
+function zodMeta(node, extra = {}) {
+  const meta = { ...extra, required: true }
+  if (typeof node.description === 'string' && node.description.length > 0) meta.description = node.description
+  return meta
+}
+
+function zodShape(def) {
+  if (def.shape !== null && typeof def.shape === 'object') return def.shape
+  return null
+}
+
+function zodNumberBounds(def, version) {
+  const bounds = {}
+  const checks = Array.isArray(def.checks) ? def.checks : []
+  for (const check of checks) {
+    // v3 keeps the check flat; v4 nests it under def/_zod.def.
+    const inner = check !== null && typeof check?.kind === 'string'
+      ? check
+      : (check?.def ?? check?._zod?.def ?? {})
+    const name = inner.check ?? inner.kind
+    if ((name === 'greater_than' || name === 'min') && typeof inner.value === 'number') bounds.min = inner.value
+    if ((name === 'less_than' || name === 'max') && typeof inner.value === 'number') bounds.max = inner.value
+  }
+  return bounds
+}
+
+function defaultValueOf(def) {
+  const raw = def.defaultValue
+  if (typeof raw === 'function') {
+    try { return raw() } catch { return undefined }
+  }
+  return raw
+}
+
+/**
+ * Project a zod schema into the same node shape describeSchema already reads.
+ *
+ * Most plugins declare Config with schemastery, but the official tree also has
+ * zod-declared ones (e.g. \`dsh-action-cards\`, zod 4). Without this adapter a
+ * plugin with a perfectly good schema would be reported as "nothing
+ * configurable".
+ */
+export function zodSchemaNode(candidate, depth = 0) {
+  if (candidate === null || typeof candidate !== 'object' || depth > 8) return null
+  const parsed = zodDef(candidate)
+  if (parsed === null) return null
+  const { version, def } = parsed
+  const type = version === 4 ? def.type : def.typeName
+  const wrapper = version === 4
+    ? new Set(['optional', 'nullable', 'default', 'prefault', 'readonly', 'catch', 'pipe'])
+    : new Set(['ZodOptional', 'ZodNullable', 'ZodDefault', 'ZodReadonly', 'ZodCatch'])
+  if (wrapper.has(type)) {
+    const innerType = def.innerType ?? (Array.isArray(def.in) ? def.in[0] : undefined)
+    const inner = zodSchemaNode(innerType, depth + 1)
+    if (inner === null) return null
+    const isDefault = version === 4 ? (type === 'default' || type === 'prefault') : type === 'ZodDefault'
+    if (!isDefault) return { ...inner, meta: { ...zodMeta(candidate, inner.meta), required: false } }
+    const value = defaultValueOf(def)
+    return { ...inner, meta: { ...zodMeta(candidate, inner.meta), required: false, ...(value === undefined ? {} : { default: value }) } }
+  }
+  if (type === 'object' || type === 'ZodObject') {
+    const shape = zodShape(def) ?? (typeof candidate.shape === 'object' ? candidate.shape : null)
+    if (shape === null) return null
+    const dict = {}
+    for (const [key, child] of Object.entries(shape)) {
+      const node = zodSchemaNode(child, depth + 1)
+      if (node !== null) dict[key] = node
+    }
+    return { type: 'object', meta: zodMeta(candidate), dict }
+  }
+  if (type === 'array' || type === 'ZodArray') {
+    const inner = zodSchemaNode(def.element ?? def.type, depth + 1)
+    return inner === null ? null : { type: 'array', meta: zodMeta(candidate), inner }
+  }
+  if (type === 'record' || type === 'ZodRecord') {
+    const inner = zodSchemaNode(def.valueType, depth + 1)
+    return inner === null ? null : { type: 'dict', meta: zodMeta(candidate), inner }
+  }
+  if (type === 'enum' || type === 'ZodEnum') {
+    const values = Array.isArray(def.values)
+      ? def.values
+      : Object.values(def.entries ?? {})
+    return { type: 'union', meta: zodMeta(candidate), list: [...new Set(values)].map((value) => ({ type: 'const', value })) }
+  }
+  if (type === 'literal' || type === 'ZodLiteral') {
+    const values = Array.isArray(def.values) ? def.values : [def.value]
+    return values.length === 1
+      ? { type: 'const', value: values[0], meta: zodMeta(candidate) }
+      : { type: 'union', meta: zodMeta(candidate), list: values.map((value) => ({ type: 'const', value })) }
+  }
+  if (type === 'union' || type === 'ZodUnion') {
+    const options = (Array.isArray(def.options) ? def.options : [])
+      .map((option) => zodSchemaNode(option, depth + 1))
+      .filter((node) => node !== null)
+    return options.length === 0 ? null : { type: 'union', meta: zodMeta(candidate), list: options }
+  }
+  if (type === 'pipe' || type === 'ZodEffects' || type === 'ZodPipeline') {
+    const inner = zodSchemaNode(def.in ?? def.schema, depth + 1)
+    return inner === null ? null : { ...inner, meta: zodMeta(candidate, inner.meta) }
+  }
+  const scalar = type.startsWith('Zod') ? type.slice(3).toLowerCase() : type
+  if (!ZOD_SCALARS.has(scalar)) return null
+  const meta = zodMeta(candidate)
+  if (scalar === 'number') Object.assign(meta, zodNumberBounds(def, version))
+  return { type: scalar === 'bigint' ? 'number' : scalar, meta }
 }
