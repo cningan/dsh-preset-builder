@@ -9,19 +9,9 @@
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join, sep } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import Schema from '@deepseek-ai/schemastery'
-import {
-  MAX_CONFIG_CHARS,
-  MAX_INSTRUCTION,
-  buildDraftPrompt,
-  describeSchema,
-  officialProviders,
-  parseDraftResponse,
-  redactConfig,
-  restoreConfig,
-  validateConfigValue,
-} from './lib/config-draft.mjs'
+import { annotateSpec, describeSchema, flattenSpec, splitCatalog } from './lib/schema-doc.mjs'
 import { evaluateExpression, resolvePluginConfig } from './lib/expressions.mjs'
 import { addInactiveBundlePackages, addPresetOnlyPackages, buildInventory } from './lib/inventory.mjs'
 import {
@@ -95,9 +85,8 @@ async function dispatch(ctx, config, server, req, res) {
       const id = url.searchParams.get('id') ?? ''
       return sendJson(res, await presetYaml(ctx, id))
     }
-    if (req.method === 'POST' && route === '/config-draft') {
-      if (!sameOrigin(server, req)) return sendJson(res, 403, { ok: false, error: 'cross-origin request rejected' })
-      return sendJson(res, await generateConfigDraft(ctx, await readJsonBody(req)))
+    if (req.method === 'GET' && route === '/config-reference') {
+      return sendJson(res, await configReference(ctx, url))
     }
     if (req.method === 'POST' && route === '/yaml-preview') {
       if (!sameOrigin(server, req)) return sendJson(res, 403, { ok: false, error: 'cross-origin request rejected' })
@@ -138,10 +127,13 @@ async function dispatch(ctx, config, server, req, res) {
   }
 }
 
-// ---------- natural-language config draft (issue #3) ----------
+
+// ---------- row config reference: live schema + generated catalog ----------
 
 /** Package name -> exported Config schema; null means "this package has none". */
 const schemaCache = new Map()
+/** Catalog document path -> package sections. */
+const catalogCache = new Map()
 
 /**
  * Resolve a plugin module the way the Loader does: from the profile patch's
@@ -189,7 +181,7 @@ function schemaFromEntry(ctx, rowId, name) {
  * A row the profile already mounts carries its schema on the resolved runtime,
  * which is authoritative and needs no resolution guesswork. A row that only
  * exists inside a preset has no runtime entry, so the package export is tried
- * next; when neither answers there is no schema to check a draft against.
+ * next; when neither answers there is no schema to describe.
  */
 async function loadConfigSchema(ctx, rowId, name) {
   if (typeof name !== 'string' || name.length === 0) return null
@@ -212,214 +204,64 @@ async function loadConfigSchema(ctx, rowId, name) {
   return schema
 }
 
-async function withDeadline(run, ms) {
-  let timer
+/**
+ * Locate the installed config catalog.
+ *
+ * The doc ships inside the installation's own `@deepseek-ai/dsh` package.
+ * Its sections are generated from the plugin sources, so they carry the JSDoc
+ * that says what a field means; the runtime schema carries only its name, type
+ * and default.
+ */
+function catalogFileOf(ctx, locale) {
+  const chinese = typeof locale === 'string' && locale.toLowerCase().startsWith('zh')
   try {
-    return await Promise.race([
-      Promise.resolve().then(run),
-      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms) }),
-    ])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-/** Cheap, no-I/O view of the draft entry for `/state`. */
-function draftAvailability(ctx) {
-  const llm = ctx.get('llm')
-  if (llm === undefined || typeof llm.stream !== 'function' || typeof llm.listProviders !== 'function') {
-    return { available: false, reason: 'no-llm', message: 'this Host has no LLM service', providers: [], preferred: null }
-  }
-  let providers = []
-  try {
-    providers = officialProviders(llm.listProviders())
+    const url = resolveModuleUrl('@deepseek-ai/dsh/package.json', patchPathOf(ctx))
+    if (url === null) return null
+    return join(dirname(fileURLToPath(url)), 'docs', chinese ? 'config-catalog.zh.md' : 'config-catalog.md')
   } catch {
-    providers = []
-  }
-  if (providers.length === 0) {
-    return {
-      available: false,
-      reason: 'no-official-provider',
-      message: 'no first-party model route is registered (deepseek-official / deepseek-account)',
-      providers: [],
-      preferred: null,
-    }
-  }
-  const selection = ctx.get('agentDefaultModel')?.currentSelection?.()
-  const preferred = selection !== null && typeof selection === 'object'
-    && providers.some((provider) => provider.id === selection.provider)
-    && typeof selection.model === 'string' && selection.model.length > 0
-    ? { provider: selection.provider, model: selection.model }
-    : null
-  return {
-    available: true,
-    reason: null,
-    message: '',
-    providers: providers.map((provider) => ({ id: provider.id, name: provider.name })),
-    preferred,
+    return null
   }
 }
 
-/**
- * Whether a first-party route can draft, and which one.
- *
- * Preference goes to the profile's default model when it already runs on a
- * first-party route; otherwise the first registered first-party route answers.
- * There is no fallback to a third-party provider.
- */
-async function draftRoute(ctx) {
-  const status = draftAvailability(ctx)
-  if (status.available !== true) return status
-  if (status.preferred !== null) return { available: true, provider: status.preferred.provider, model: status.preferred.model }
-  const llm = ctx.get('llm')
-  const first = status.providers[0]
-  let models = []
+/** Package name -> parsed catalog section, or null when the doc is unavailable. */
+async function loadCatalog(ctx, locale) {
+  const file = catalogFileOf(ctx, locale)
+  if (file === null) return null
+  if (catalogCache.has(file)) return catalogCache.get(file)
+  let sections = null
   try {
-    models = await withDeadline(() => llm.listModels(first.id), 6000)
+    sections = splitCatalog(await readFile(file, 'utf8'))
   } catch {
-    models = []
+    sections = null
   }
-  if (!Array.isArray(models) || models.length === 0 || typeof models[0]?.id !== 'string') {
-    return {
-      available: false,
-      reason: 'no-model',
-      message: `${first.id} advertises no model, so nothing can be drafted`,
-    }
-  }
-  return { available: true, provider: first.id, model: models[0].id }
-}
-
-/** One non-streaming text reply assembled from the stream chunks. */
-async function completeDraft(ctx, route, prompt) {
-  const llm = ctx.get('llm')
-  const controller = new AbortController()
-  let timedOut = false
-  const timer = setTimeout(() => { timedOut = true; controller.abort() }, 60_000)
-  let text = ''
-  let failure = null
-  try {
-    for await (const chunk of llm.stream({
-      provider: route.provider,
-      model: route.model,
-      system: prompt.system,
-      messages: prompt.messages,
-      maxTokens: 2048,
-      temperature: 0.2,
-      signal: controller.signal,
-      purpose: 'preset-config',
-    })) {
-      if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
-      if (chunk?.type === 'finish') {
-        if (chunk.reason?.kind === 'error') failure = chunk.reason.failure ?? { code: 'LLM_FAILED' }
-        if (chunk.reason?.kind === 'aborted') failure = chunk.reason.failure ?? { code: 'ABORTED' }
-      }
-    }
-  } finally {
-    clearTimeout(timer)
-  }
-  if (failure !== null) {
-    const error = new Error(typeof failure?.message === 'string' ? failure.message : 'the model call failed')
-    error.code = timedOut ? 'TIMEOUT' : (typeof failure?.code === 'string' ? failure.code : 'LLM_FAILED')
-    throw error
-  }
-  return text
+  catalogCache.set(file, sections)
+  return sections
 }
 
 /**
- * Turn a model failure into something the workbench can act on.
+ * One row's config reference: which keys exist and what they do.
  *
- * The service reports stable codes, so the message says what to do instead of
- * echoing transport prose.
+ * The schema decides the key set; the catalog fills in the author's prose.
+ * A package the catalog does not cover still gets keys, types and defaults.
  */
-function draftFailureOf(error) {
-  const code = typeof error?.code === 'string' ? error.code : 'LLM_FAILED'
-  const message = messageOf(error)
-  const advice = {
-    MISSING_CREDENTIAL: 'the first-party route has no API key; add one in Settings → Models',
-    ACCOUNT_SIGN_IN_REQUIRED: 'sign in to DeepSeek, then try again',
-    ACCOUNT_TOKEN_INVALID: 'the DeepSeek sign-in is no longer valid; sign in again',
-    ACCOUNT_QUOTA: 'the DeepSeek account is out of quota',
-    QUOTA: 'the model quota is exhausted',
-    RATE_LIMIT: 'the model is rate limited; try again later',
-    TIMEOUT: 'the model did not answer in time',
-    ABORTED: 'the draft was cancelled',
-    NO_ADAPTER: 'the selected provider route is no longer registered',
-    UNKNOWN_MODEL: 'the selected model is not available any more',
-    CONTEXT_WINDOW_EXCEEDED: 'this row plus the instruction is too large for the model',
-    EMPTY_RESPONSE: 'the model returned nothing',
-    CONTENT_REFUSED: 'the model refused this instruction',
-  }
-  return { reason: 'model-failed', code, error: advice[code] ?? `model call failed (${code}): ${message}` }
-}
-
-/**
- * Draft one row's config from a sentence.
- *
- * The draft is never written here: the user diffs it, applies it to the
- * workbench draft, and the ordinary verify/save path still runs. One rejected
- * attempt is retried with the validation issues in the prompt.
- */
-async function generateConfigDraft(ctx, body) {
-  const name = typeof body?.name === 'string' ? body.name.trim() : ''
-  const rowId = typeof body?.rowId === 'string' ? body.rowId.trim() : ''
-  const instruction = typeof body?.instruction === 'string' ? body.instruction.trim() : ''
-  const currentConfig = body?.currentConfig !== null && typeof body?.currentConfig === 'object' && !Array.isArray(body.currentConfig)
-    ? body.currentConfig
-    : {}
+async function configReference(ctx, url) {
+  const rowId = url.searchParams.get('rowId') ?? ''
+  const name = url.searchParams.get('name') ?? ''
+  const locale = url.searchParams.get('locale') ?? ''
   if (name.length === 0) return { ok: false, reason: 'no-row', error: 'the row does not name a plugin package' }
-  if (instruction.length === 0) return { ok: false, reason: 'no-instruction', error: 'describe what you want in one sentence' }
-  if (instruction.length > MAX_INSTRUCTION) {
-    return { ok: false, reason: 'instruction-too-long', error: `the instruction is longer than ${MAX_INSTRUCTION} characters` }
-  }
-  if (JSON.stringify(currentConfig).length > MAX_CONFIG_CHARS) {
-    return { ok: false, reason: 'config-too-large', error: 'the current configuration is too large to draft from' }
-  }
-  const route = await draftRoute(ctx)
-  if (route.available !== true) return { ok: false, reason: route.reason, error: route.message }
   const schema = await loadConfigSchema(ctx, rowId, name)
   if (schema === null) {
-    return {
-      ok: false,
-      reason: 'no-schema',
-      error: `${name} does not export a Config schema, so a draft cannot be checked against it`,
-    }
+    return { ok: false, reason: 'no-schema', error: `${name} does not export a Config schema` }
   }
-  const schemaSpec = describeSchema(schema)
-  const hidden = []
-  const promptConfig = redactConfig(currentConfig, '', hidden)
-  let issues = []
-  let lastError = ''
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const prompt = buildDraftPrompt({ rowId, name, currentConfig: promptConfig, schemaSpec, instruction, issues })
-    let text
-    try {
-      text = await completeDraft(ctx, route, prompt)
-    } catch (error) {
-      return { ok: false, ...draftFailureOf(error) }
-    }
-    let parsed
-    try {
-      parsed = parseDraftResponse(text)
-    } catch (error) {
-      lastError = messageOf(error)
-      issues = [lastError]
-      continue
-    }
-    const config = restoreConfig(parsed.config, hidden)
-    issues = validateConfigValue(schema, config)
-    if (issues.length === 0) {
-      return {
-        ok: true,
-        config,
-        rationale: parsed.rationale,
-        issues: [],
-        provider: route.provider,
-        model: route.model,
-      }
-    }
-    lastError = issues.join('; ')
+  const catalog = await loadCatalog(ctx, locale)
+  const section = catalog === null ? null : (catalog.get(name) ?? null)
+  return {
+    ok: true,
+    package: name,
+    rowId,
+    documented: section !== null,
+    fields: flattenSpec(annotateSpec(describeSchema(schema), section)),
   }
-  return { ok: false, reason: 'invalid-draft', error: lastError, issues }
 }
 
 function messageOf(error) {
@@ -757,9 +599,6 @@ async function buildState(ctx, config) {
     ok: true,
     profile: profileFacts(ctx),
     config: { sidebarEntry: config?.sidebarEntry !== false },
-    // Whether the row-config draft entry can appear, and on which first-party
-    // route it would run; null preferred means "resolve at request time".
-    draft: draftAvailability(ctx),
     revision: blockRevision(extractBlock(text) ?? ''),
     // broken = the patch still carries one of the block markers without the
     // other (usually another tool dropped the BEGIN line): the rows below are

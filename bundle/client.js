@@ -143,18 +143,12 @@ window.__ModuleLoader__.load({
       remove: '移出',
       config: '配置',
       resetConfig: '重置为全局',
-      draftLabel: '用一句话描述这一行的配置',
-      draftPlaceholder: '例如：最晚 450K 触发自动压缩',
-      draftGenerate: '生成草稿',
-      draftRunning: '生成中…',
-      draftApply: '应用草稿',
-      draftDiscard: '放弃草稿',
-      draftHint: '只生成该行 config 的草稿；应用后仍要点「保存」才会写入文件。',
-      draftUnavailable: '不可用：{reason}',
-      draftRationale: '理由',
-      draftChanges: '将改动',
-      draftSame: '模型返回的配置与当前一致',
-      draftFailed: '生成失败',
+      configRefTitle: '配置项说明',
+      configRefCount: '共 {count} 项',
+      configRefIntro: '这些是这一行可以设置的配置项。类型、默认值与必填来自插件自己的 Config schema；说明来自插件源码里的注释（随应用安装的配置目录）。',
+      configRefRequired: '必填',
+      configRefDefault: '默认',
+      configRefUnavailable: '读不到这个插件的 Config schema，暂时无法列出它接受哪些配置项。',
       platformReadonly: '平台条件行，开关只读',
       disabledLabel: '已禁用',
       conditional: '条件启用',
@@ -384,18 +378,12 @@ window.__ModuleLoader__.load({
       remove: 'Remove',
       config: 'Config',
       resetConfig: 'Reset to global',
-      draftLabel: 'Describe this row in one sentence',
-      draftPlaceholder: 'e.g. compact no later than 450K',
-      draftGenerate: 'Draft',
-      draftRunning: 'Drafting…',
-      draftApply: 'Apply draft',
-      draftDiscard: 'Discard',
-      draftHint: 'Drafts this row only; nothing is written until you save.',
-      draftUnavailable: 'Unavailable: {reason}',
-      draftRationale: 'Why',
-      draftChanges: 'Changes',
-      draftSame: 'The draft matches the current config',
-      draftFailed: 'Draft failed',
+      configRefTitle: 'Config reference',
+      configRefCount: '{count} entries',
+      configRefIntro: 'Every key this row accepts. Types, defaults and required flags come from the plugin\'s own Config schema; the prose comes from the source comments shipped in the installation\'s config catalog.',
+      configRefRequired: 'required',
+      configRefDefault: 'default',
+      configRefUnavailable: 'This plugin does not expose a Config schema, so its keys cannot be listed.',
       platformReadonly: 'Platform-conditional row: read-only',
       disabledLabel: 'disabled',
       conditional: 'conditional',
@@ -1547,105 +1535,29 @@ window.__ModuleLoader__.load({
 
     const PROSE_KEY = /(section|prefix|suffix|prompt|instruction|instructions|description|content|text|message|template|role|persona|note)/i
 
-    function formatDraftValue(value) {
-      if (value === undefined) return '∅'
-      if (typeof value === 'string') return value.length > 80 ? value.slice(0, 77) + '…' : value
-      return JSON.stringify(value)
+    /** Short display form for a schema default. */
+    function shortValue(value) {
+      if (value === undefined) return '—'
+      const text = JSON.stringify(value)
+      return text === undefined ? String(value) : (text.length > 40 ? text.slice(0, 37) + '…' : text)
     }
 
-    /**
-     * Natural-language config draft (issue #3).
-     *
-     * The draft only ever lands in the workbench draft: it is diffed against
-     * the row's current config, applied on request, and still needs the normal
-     * save + pre-mount verification. The entry hides itself when no
-     * first-party model route is registered, and says why.
-     */
-    function ConfigDraftPanel({ api, preset, row, value, onApply }) {
-      const t = api.t
-      const [instruction, setInstruction] = React.useState('')
-      const [running, setRunning] = React.useState(false)
-      const [draft, setDraft] = React.useState(null)
-      const [error, setError] = React.useState('')
-      React.useEffect(() => {
-        setDraft(null)
-        setError('')
-      }, [row.id])
-      const status = api.draftStatus
-      const available = status === null || status === undefined || status.available !== false
-      if (!available) {
-        return h('div', { style: { ...styles.muted, fontSize: 11, padding: '4px 8px' } },
-          t('draftLabel') + ' · ' + t('draftUnavailable', { reason: status.message || status.reason || '' }))
+    /** One row of the config reference list. */
+    function ReferenceRow({ t, field }) {
+      const meta = [field.type]
+      if (field.required) meta.push(t('configRefRequired'))
+      if (field.default !== undefined) meta.push(t('configRefDefault') + ' ' + shortValue(field.default))
+      if (Array.isArray(field.values)) meta.push(field.values.map((value) => JSON.stringify(value)).join(' | '))
+      if (field.min !== undefined || field.max !== undefined) {
+        meta.push((field.min ?? '−∞') + ' … ' + (field.max ?? '∞'))
       }
-      const run = async () => {
-        const sentence = instruction.trim()
-        if (running || sentence.length === 0) return
-        setRunning(true)
-        setError('')
-        try {
-          const body = await api.requestConfigDraft(preset, row, sentence)
-          setDraft({ config: body.config, rationale: typeof body.rationale === 'string' ? body.rationale : '' })
-        } catch (cause) {
-          const body = cause?.body
-          setError(t('draftFailed') + ': ' + String(body?.error ?? cause?.message ?? cause))
-        } finally {
-          setRunning(false)
-        }
-      }
-      const changes = draft === null ? [] : configFieldDiff(value, draft.config)
-      return h('div', {
-        style: {
-          display: 'flex', flexDirection: 'column', gap: 6, padding: '8px',
-          borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)',
-        },
-      },
-        h('div', { style: { fontSize: 11, opacity: 0.8 } }, t('draftLabel')),
-        h('div', { style: { display: 'flex', gap: 6 } },
-          h('input', {
-            style: { ...styles.input, flex: '1 1 auto' },
-            value: instruction,
-            placeholder: t('draftPlaceholder'),
-            onChange: (event) => setInstruction(event.target.value),
-            onKeyDown: (event) => { if (event.key === 'Enter') void run() },
-          }),
-          h('button', {
-            type: 'button',
-            style: styles.button,
-            disabled: running || instruction.trim().length === 0,
-            onClick: () => void run(),
-          }, running ? t('draftRunning') : t('draftGenerate'))),
-        h('div', { style: { ...styles.muted, fontSize: 10 } }, t('draftHint')),
-        error.length > 0 ? h('div', { style: styles.errorBox }, error) : null,
-        draft === null
-          ? null
-          : h('div', {
-              style: {
-                display: 'flex', flexDirection: 'column', gap: 4, padding: 6, borderRadius: 6,
-                background: 'color-mix(in srgb, currentColor 4%, transparent)',
-              },
-            },
-              draft.rationale.length > 0
-                ? h('div', { style: { fontSize: 11, opacity: 0.82 } }, t('draftRationale') + '：' + draft.rationale)
-                : null,
-              changes.length === 0
-                ? h('div', { style: styles.muted }, t('draftSame'))
-                : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
-                    h('div', { style: { ...styles.muted, fontSize: 11 } }, t('draftChanges') + ' · ' + changes.length),
-                    changes.map((change) => h('div', {
-                      key: change.path,
-                      style: { display: 'flex', gap: 6, alignItems: 'baseline', flexWrap: 'wrap', fontSize: 11 },
-                    },
-                      h('code', { style: styles.code }, change.path),
-                      h('span', { style: { opacity: 0.55, textDecoration: 'line-through' } }, formatDraftValue(change.left)),
-                      h('span', { style: { opacity: 0.55 } }, '→'),
-                      h('span', null, formatDraftValue(change.right))))),
-              h('div', { style: { display: 'flex', gap: 6 } },
-                h('button', {
-                  type: 'button', style: styles.button,
-                  disabled: changes.length === 0,
-                  onClick: () => onApply(draft.config),
-                }, t('draftApply')),
-                h('button', { type: 'button', style: styles.button, onClick: () => setDraft(null) }, t('draftDiscard')))))
+      return h('div', { style: { marginLeft: field.depth * 14, display: 'flex', flexDirection: 'column', gap: 1 } },
+        h('div', { style: { display: 'flex', gap: 6, alignItems: 'baseline', flexWrap: 'wrap' } },
+          h('code', { style: styles.code }, field.key),
+          h('span', { style: { fontSize: 10, opacity: 0.55 } }, meta.join(' · '))),
+        typeof field.description === 'string' && field.description.length > 0
+          ? h('div', { style: { fontSize: 11, lineHeight: 1.55, opacity: 0.74 } }, field.description)
+          : null)
     }
 
     function ConfigEditor({ api, preset, row }) {
@@ -1653,11 +1565,25 @@ window.__ModuleLoader__.load({
       const [value, setValue] = React.useState(() => clone(row.config ?? {}))
       const [text, setText] = React.useState(() => JSON.stringify(row.config ?? {}, null, 2))
       const [error, setError] = React.useState('')
+      const [reference, setReference] = React.useState(null)
+      const [showAll, setShowAll] = React.useState(false)
       React.useEffect(() => {
         setValue(clone(row.config ?? {}))
         setText(JSON.stringify(row.config ?? {}, null, 2))
         setError('')
       }, [row.id])
+      React.useEffect(() => {
+        let alive = true
+        setReference(null)
+        api.loadRowReference(row).then((body) => {
+          if (alive) setReference(body)
+        }).catch(() => {
+          if (alive) setReference({ ok: false })
+        })
+        return () => { alive = false }
+      }, [row.id, row.name])
+      const docs = new Map()
+      for (const field of reference?.fields ?? []) docs.set(field.path, field)
       const simpleKeys = Object.entries(value).filter(([, child]) =>
         typeof child === 'string' || typeof child === 'number' || typeof child === 'boolean')
       const update = (next) => {
@@ -1677,35 +1603,40 @@ window.__ModuleLoader__.load({
           // keep the last valid form value while the text is mid-edit
         }
       }
+      const hintOf = (key) => {
+        const field = docs.get(key)
+        if (field === undefined || typeof field.description !== 'string' || field.description.length === 0) return null
+        return h('div', { style: { marginLeft: 136, fontSize: 10.5, lineHeight: 1.55, opacity: 0.66, maxWidth: 480 } },
+          field.description)
+      }
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, padding: '6px 8px' } },
         simpleKeys.length > 0
           ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-              simpleKeys.map(([key, child]) => h('label', {
-                key,
-                style: { display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 11 },
-              },
-                h('span', { style: { minWidth: 130, opacity: 0.72, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, key),
-                typeof child === 'boolean'
-                  ? h('input', {
-                      type: 'checkbox',
-                      checked: child,
-                      onChange: (event) => update({ ...value, [key]: event.target.checked }),
-                    })
-                  : typeof child === 'string' && (child.includes('\n') || child.length > 80 || PROSE_KEY.test(key))
-                    ? h('textarea', {
-                        style: { ...styles.input, minHeight: 76, resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5 },
-                        value: child,
-                        onChange: (event) => update({ ...value, [key]: event.target.value }),
+              simpleKeys.map(([key, child]) => h('div', { key, style: { display: 'flex', flexDirection: 'column', gap: 1 } },
+                h('label', { style: { display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 11 } },
+                  h('span', { style: { minWidth: 130, opacity: 0.72, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, key),
+                  typeof child === 'boolean'
+                    ? h('input', {
+                        type: 'checkbox',
+                        checked: child,
+                        onChange: (event) => update({ ...value, [key]: event.target.checked }),
                       })
-                    : h('input', {
-                        style: { ...styles.input, flex: '1 1 auto', maxWidth: 280 },
-                        type: typeof child === 'number' ? 'number' : 'text',
-                        value: String(child),
-                        onChange: (event) => update({
-                          ...value,
-                          [key]: typeof child === 'number' ? Number(event.target.value) : event.target.value,
-                        }),
-                      }))))
+                    : typeof child === 'string' && (child.includes('\n') || child.length > 80 || PROSE_KEY.test(key))
+                      ? h('textarea', {
+                          style: { ...styles.input, minHeight: 76, resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5 },
+                          value: child,
+                          onChange: (event) => update({ ...value, [key]: event.target.value }),
+                        })
+                      : h('input', {
+                          style: { ...styles.input, flex: '1 1 auto', maxWidth: 280 },
+                          type: typeof child === 'number' ? 'number' : 'text',
+                          value: String(child),
+                          onChange: (event) => update({
+                            ...value,
+                            [key]: typeof child === 'number' ? Number(event.target.value) : event.target.value,
+                          }),
+                        })),
+                hintOf(key))))
           : null,
         h('textarea', {
           style: styles.textarea,
@@ -1733,11 +1664,23 @@ window.__ModuleLoader__.load({
           }, t('apply')),
           h('button', { type: 'button', style: styles.button, onClick: () => api.resetRowConfig(preset.id, row.id) }, t('resetConfig')),
           h('button', { type: 'button', style: styles.button, onClick: () => api.toggleConfig(row.id) }, t('cancel'))),
-        h(ConfigDraftPanel, {
-          api, preset, row, value,
-          onApply: (config) => api.applyRowConfig(preset.id, row.id, config),
-        }))
+        reference === null
+          ? null
+          : reference.ok === false
+            ? h('div', { style: { ...styles.muted, fontSize: 11, marginTop: 2 } }, t('configRefUnavailable'))
+            : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, marginTop: 2, paddingTop: 6, borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)' } },
+                h('button', {
+                  type: 'button',
+                  style: { ...styles.buttonGhost, alignSelf: 'flex-start', fontSize: 11 },
+                  onClick: () => setShowAll((current) => !current),
+                }, (showAll ? '▾ ' : '▸ ') + t('configRefTitle') + ' · ' + t('configRefCount', { count: reference.fields.length })),
+                h('div', { style: { ...styles.muted, fontSize: 10.5, lineHeight: 1.5 } }, t('configRefIntro')),
+                showAll
+                  ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 7 } },
+                      reference.fields.map((field) => h(ReferenceRow, { key: field.path, t, field })))
+                  : null))
     }
+
 
     function RowView({ api, preset, row, depth, readOnly }) {
       const t = api.t
@@ -3136,15 +3079,11 @@ window.__ModuleLoader__.load({
         found.list.splice(target, 0, row)
       })
 
-      const requestConfigDraft = (preset, row, instruction) => requestJson('/config-draft', {
-        method: 'POST',
-        body: JSON.stringify({
-          rowId: row.id,
-          name: row.name,
-          currentConfig: row.config ?? {},
-          instruction,
-        }),
-      })
+      const loadRowReference = (row) => requestJson('/config-reference?' + new URLSearchParams({
+        rowId: typeof row.id === 'string' ? row.id : '',
+        name: typeof row.name === 'string' ? row.name : '',
+        locale: typeof navigator === 'undefined' ? '' : (navigator.language || ''),
+      }).toString())
 
       const applyRowConfig = (presetId, rowId, config) => mutatePlugins(presetId, (plugins) => {
         const found = locate(plugins, rowId)
@@ -3318,7 +3257,7 @@ window.__ModuleLoader__.load({
         resolveText,
         inactiveModules, inactiveUsage, activeRowIds, conflictUsage,
         view, tab, menuOpen, collapsed, configEditorId, isolateEditorId, selectedGroupId, warnings, baseRevision,
-        draftStatus: state?.draft ?? null, requestConfigDraft,
+        loadRowReference,
         officialPresets, foreignPresets, page, presetChoices, dataVersion,
         setMenuOpen, setView, setTab, setNotice, setPage, localPreset, loadPresetRows,
         clearCompareCache: () => compareCache.current.clear(),

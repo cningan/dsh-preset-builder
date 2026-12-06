@@ -38,7 +38,7 @@ DSH's Web UI can show a preset's configuration (read-only YAML) and make one the
 - Structure view (root / groups / rows) and package view (rows grouped by their package), switchable.
 - Platform-conditional rows (`disabled: !!js process.platform === ...`) are read-only and show a platform badge.
 - Row `config` editing with common-field forms plus a JSON escape hatch.
-- **Edit a row with one sentence**: the row config editor takes a short intent (e.g. "compact no later than 450K") and drafts a candidate `config` from the row's own Config schema through a first-party model route (`deepseek-official` / `deepseek-account`), shown as a field-level diff and applied only on request. It never auto-saves and never falls back to a third-party provider; secret-looking fields are sent as `<hidden>` and restored afterwards.
+- **Config reference**: the row config editor explains each field underneath its control, and a collapsed "Config reference" list shows every key the row accepts — name, type, required, default, range/enum, and the author's description — with nested paths such as `modelPolicies[].provider`. The key set comes from the plugin's own Config schema; the prose comes from the generated config catalog shipped with the installation. Read-only and local: nothing is generated and no model is called.
 - Read-only YAML view with one-click copy.
 - `sidebarEntry` plugin setting hides the sidebar entry.
 
@@ -52,7 +52,7 @@ Declarations are written into the profile's user patch layer as a marked managed
 - No "set as default", no "start a session with this preset" (use the official settings page).
 - No bundle export/import; the YAML view is the sharing path.
 - No Agent tool and no cross-profile sharing.
-- The config draft runs on first-party model routes only; without one (signed out, no API key, no registered route) the entry is disabled and says why.
+- Descriptions are shown as the plugin author wrote them (mostly English for official packages); they are not translated. A third-party package the catalog does not cover lists keys, types, defaults and ranges only.
 - The plugin never edits anything around the managed block, and it only rewrites another preset's declaration after an explicit adoption (a tombstone makes that reversible).
 
 Specification: [SPEC.md](SPEC.md). Chinese README: [README.zh.md](README.zh.md).
