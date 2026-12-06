@@ -16,7 +16,7 @@ import { canonicalConfig, configFieldDiff, configFields, diffPresetRows, flatten
 import { evaluateExpression, resolvePluginConfig, resolveValue } from '../bundle/lib/expressions.mjs'
 import { CORRECT_WINDOW, INPUT_WINDOW, rememberOffset, rememberScroll, shouldApply, shouldRemember } from '../bundle/lib/scroll-memory.mjs'
 import { mergeCustomRows } from '../bundle/lib/presets.mjs'
-import { annotateSpec, describeSchema, flattenSpec, interfaceFields, splitCatalog } from '../bundle/lib/schema-doc.mjs'
+import { annotateSpec, describeSchema, fieldsFromCatalog, flattenSpec, interfaceFields, splitCatalog } from '../bundle/lib/schema-doc.mjs'
 
 let passed = 0
 function test(name, fn) {
@@ -840,5 +840,19 @@ test('a schema with no matching catalog entry still lists keys, types and defaul
   assert.deepEqual(rows, [{ path: 'ratio', key: 'ratio', depth: 0, type: 'number', required: false, default: 0.4, min: 0, max: 1 }])
 })
 
+
+
+test('a plugin without a Config schema still gets fields from the catalog', () => {
+  const sections = splitCatalog(catalogFixture)
+  const persona = fieldsFromCatalog(sections.get('@example/persona'))
+  assert.deepEqual(persona.map((row) => [row.path, row.type, row.required]),
+    [['prefix', 'string', true], ['complete', 'boolean', false]])
+  assert.ok(persona[0].description.startsWith('Persona prose rendered as the prefix section'))
+  // Nested array entries keep their own paths.
+  const compaction = fieldsFromCatalog(sections.get('@example/compaction'))
+  assert.deepEqual(compaction.map((row) => row.path),
+    ['thresholdRatio', 'modelPolicies', 'modelPolicies[].thresholdRatio', 'modelPolicies[].provider', 'modelPolicies[].model', 'auto'])
+  assert.equal(compaction[2].description, 'Window fraction for pressure; defaults to 0.8.')
+})
 
 console.log(`\n${passed} checks passed`)

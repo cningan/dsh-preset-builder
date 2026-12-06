@@ -4,6 +4,7 @@
 
 - **新增：配置项说明**。行配置编辑器里，简单字段下方就地显示该字段的说明；底部「配置项说明 · 共 N 项」展开后是这一行接受的全部配置项——键名、类型、是否必填、默认值、范围/枚举、说明；嵌套字段按 `modelPolicies[].provider`、`providers.<键>.baseURL` 这样的路径展示。
 - **两个来源**：键集来自插件自己的 Config schema（已挂载行直接用 runtime 上的 schema，仅预设行回退到解析包导出的 `Config`），是权威的「能设置哪些键」；文字说明来自安装目录里随应用分发的生成配置目录 `@deepseek-ai/dsh/docs/config-catalog.zh.md`（英文界面用 `config-catalog.md`），按包切段、解析其中的 `ts config-catalog` 接口块（含 `extends` 继承），再按字段路径贴到 schema 树上。第三方包没有目录条目时只显示 schema 事实。
+- **没有 schema 的插件也能看**：像 `dsh-plan-mode` 这样手写校验、不导出 schemastery `Config` 的包，退回用配置目录里的声明接口（`PlanModeConfig`）列字段；此时只有类型、必填与说明，没有默认值与范围。
 - **只读且本地**：不生成配置、不改写文件、不调用模型。端点 `GET /plugins/preset-studio/config-reference?rowId&name&locale`。
 - 最初实现的「用一句话生成 config 草稿」方向不对，已整体移除，不保留任何模型调用。
 - **加固：写盘前校验渲染出的 YAML**（上游 issue #2 的尾部风险）。保存先写文件再 reconcile，若宿主在两步之间异常退出，回滚来不及执行，坏文件会留在磁盘上、之后每次启动都在同一行 parse 失败。现在 `applyTextAndReconcile()` 与锁定写入在落盘前先解析一遍渲染结果，解析不过就拒绝写入而不是覆盖已有文件。

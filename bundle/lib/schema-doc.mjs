@@ -193,6 +193,58 @@ export function pickRootInterface(section, schemaKeys) {
   return best
 }
 
+/** Prefer `Config`, then the first `*Config`, then the widest interface. */
+export function pickConfigInterface(section) {
+  if (section === null || section === undefined) return null
+  const names = [...section.interfaces.keys()]
+  if (names.length === 0) return null
+  if (names.includes('Config')) return 'Config'
+  const configs = names.filter((name) => name.endsWith('Config'))
+  if (configs.length > 0) return configs[0]
+  let best = names[0]
+  let bestSize = -1
+  for (const name of names) {
+    const fields = interfaceFields(section, name)
+    const size = fields === null ? 0 : fields.size
+    if (size > bestSize) { best = name; bestSize = size }
+  }
+  return best
+}
+
+/**
+ * Rows built from the catalog alone.
+ *
+ * Some plugins (e.g. `dsh-plan-mode`) validate their config by hand and export
+ * no schemastery `Config`. The generated catalog still documents the declared
+ * config type, so that is the best description available for such a row.
+ */
+export function fieldsFromCatalog(section) {
+  const root = pickConfigInterface(section)
+  if (root === null) return null
+  const out = []
+  walkInterface(section, root, '', 0, out, new Set())
+  return out.length > 0 ? out : null
+}
+
+function walkInterface(section, name, prefix, depth, out, seen) {
+  if (depth > 6 || seen.has(name)) return
+  seen.add(name)
+  const fields = interfaceFields(section, name)
+  if (fields === null) return
+  for (const [key, doc] of fields) {
+    const path = prefix + key
+    const type = typeof doc.type === 'string' ? doc.type : 'value'
+    const row = { path, key, depth, type, required: doc.optional !== true }
+    if (typeof doc.description === 'string' && doc.description.length > 0) row.description = doc.description
+    out.push(row)
+    const target = interfaceNameOf(type)
+    if (target !== null && section.interfaces.has(target)) {
+      const isArray = /\[\]\s*$/.test(type)
+      walkInterface(section, target, path + (isArray ? '[]' : '') + '.', depth + 1, out, new Set(seen))
+    }
+  }
+}
+
 /**
  * Fill schema descriptions from the catalog and return the merged tree.
  *

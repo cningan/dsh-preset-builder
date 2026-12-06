@@ -11,7 +11,7 @@ import { createRequire } from 'node:module'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import Schema from '@deepseek-ai/schemastery'
-import { annotateSpec, describeSchema, flattenSpec, splitCatalog } from './lib/schema-doc.mjs'
+import { annotateSpec, describeSchema, fieldsFromCatalog, flattenSpec, splitCatalog } from './lib/schema-doc.mjs'
 import { evaluateExpression, resolvePluginConfig } from './lib/expressions.mjs'
 import { addInactiveBundlePackages, addPresetOnlyPackages, buildInventory } from './lib/inventory.mjs'
 import {
@@ -249,16 +249,23 @@ async function configReference(ctx, url) {
   const name = url.searchParams.get('name') ?? ''
   const locale = url.searchParams.get('locale') ?? ''
   if (name.length === 0) return { ok: false, reason: 'no-row', error: 'the row does not name a plugin package' }
-  const schema = await loadConfigSchema(ctx, rowId, name)
-  if (schema === null) {
-    return { ok: false, reason: 'no-schema', error: `${name} does not export a Config schema` }
-  }
   const catalog = await loadCatalog(ctx, locale)
   const section = catalog === null ? null : (catalog.get(name) ?? null)
+  const schema = await loadConfigSchema(ctx, rowId, name)
+  if (schema === null) {
+    // No shipped schema (the plugin validates by hand): the catalog still
+    // documents the declared config type, so that is the best answer left.
+    const fields = section === null ? null : fieldsFromCatalog(section)
+    if (fields === null) {
+      return { ok: false, reason: 'no-schema', error: `${name} exposes no Config schema and the config catalog does not cover it` }
+    }
+    return { ok: true, package: name, rowId, source: 'catalog', documented: true, fields }
+  }
   return {
     ok: true,
     package: name,
     rowId,
+    source: 'schema',
     documented: section !== null,
     fields: flattenSpec(annotateSpec(describeSchema(schema), section)),
   }
