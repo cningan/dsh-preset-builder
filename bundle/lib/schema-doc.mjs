@@ -336,3 +336,22 @@ function rowOf(node, path, key, depth) {
   if (node.role !== undefined) row.role = node.role
   return row
 }
+
+/**
+ * Decide what to show for one row, in one place.
+ *
+ * \`schema\` wins because it is the running contract; the catalog is the fallback
+ * for plugins that validate config by hand; \`none\` means the caller must pick
+ * between "this plugin has nothing to configure" and "the module could not be
+ * read" — a distinction the UI depends on.
+ */
+export function referenceFields(schema, section) {
+  if (schema !== null && schema !== undefined) {
+    return { source: 'schema', fields: flattenSpec(annotateSpec(describeSchema(schema), section ?? null)) }
+  }
+  if (section !== null && section !== undefined) {
+    const fields = fieldsFromCatalog(section)
+    if (fields !== null) return { source: 'catalog', fields }
+  }
+  return { source: 'none', fields: [] }
+}

@@ -148,7 +148,8 @@ window.__ModuleLoader__.load({
       configRefIntro: '这些是这一行可以设置的配置项。字段与类型来自插件自己的配置声明，说明来自插件源码里的注释（随应用安装的配置目录）；有 Config schema 时还会补上默认值与范围。',
       configRefRequired: '必填',
       configRefDefault: '默认',
-      configRefUnavailable: '这个插件没有导出 Config schema，配置目录里也没有它的条目，暂时无法列出它接受哪些配置项。',
+      configRefNone: '这个插件不需要配置：它没有导出 Config，配置目录里也没有它的声明。',
+      configRefUnreadable: '读不到这个插件的配置声明（模块没能加载）。这通常说明它未安装或版本不匹配，而不是它没有配置项。',
       platformReadonly: '平台条件行，开关只读',
       disabledLabel: '已禁用',
       conditional: '条件启用',
@@ -383,7 +384,8 @@ window.__ModuleLoader__.load({
       configRefIntro: 'Every key this row accepts. Types, defaults and required flags come from the plugin\'s own Config schema; the prose comes from the source comments shipped in the installation\'s config catalog.',
       configRefRequired: 'required',
       configRefDefault: 'default',
-      configRefUnavailable: 'This plugin does not expose a Config schema, so its keys cannot be listed.',
+      configRefNone: 'This plugin has nothing to configure: it exposes no Config and the catalog declares none.',
+      configRefUnreadable: 'The plugin module could not be loaded, so its config declaration could not be read. That usually means it is missing or out of step with this installation — not that it has no config.',
       platformReadonly: 'Platform-conditional row: read-only',
       disabledLabel: 'disabled',
       conditional: 'conditional',
@@ -1667,7 +1669,8 @@ window.__ModuleLoader__.load({
         reference === null
           ? null
           : reference.ok === false
-            ? h('div', { style: { ...styles.muted, fontSize: 11, marginTop: 2 } }, t('configRefUnavailable'))
+            ? h('div', { style: { ...styles.muted, fontSize: 11, marginTop: 2, lineHeight: 1.5 } },
+                t(reference.reason === 'unreadable' ? 'configRefUnreadable' : 'configRefNone'))
             : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, marginTop: 2, paddingTop: 6, borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)' } },
                 h('button', {
                   type: 'button',

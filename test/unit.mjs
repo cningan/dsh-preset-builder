@@ -16,7 +16,7 @@ import { canonicalConfig, configFieldDiff, configFields, diffPresetRows, flatten
 import { evaluateExpression, resolvePluginConfig, resolveValue } from '../bundle/lib/expressions.mjs'
 import { CORRECT_WINDOW, INPUT_WINDOW, rememberOffset, rememberScroll, shouldApply, shouldRemember } from '../bundle/lib/scroll-memory.mjs'
 import { mergeCustomRows } from '../bundle/lib/presets.mjs'
-import { annotateSpec, describeSchema, fieldsFromCatalog, flattenSpec, interfaceFields, splitCatalog } from '../bundle/lib/schema-doc.mjs'
+import { annotateSpec, describeSchema, fieldsFromCatalog, flattenSpec, interfaceFields, referenceFields, splitCatalog } from '../bundle/lib/schema-doc.mjs'
 
 let passed = 0
 function test(name, fn) {
@@ -853,6 +853,24 @@ test('a plugin without a Config schema still gets fields from the catalog', () =
   assert.deepEqual(compaction.map((row) => row.path),
     ['thresholdRatio', 'modelPolicies', 'modelPolicies[].thresholdRatio', 'modelPolicies[].provider', 'modelPolicies[].model', 'auto'])
   assert.equal(compaction[2].description, 'Window fraction for pressure; defaults to 0.8.')
+})
+
+
+test('reference selection is one total function over its three sources', () => {
+  const sections = splitCatalog(catalogFixture)
+  const persona = sections.get('@example/persona')
+  const schema = { type: 'object', dict: { prefix: { type: 'string', meta: {} } } }
+  const bySchema = referenceFields(schema, persona)
+  assert.equal(bySchema.source, 'schema')
+  assert.equal(bySchema.fields[0].description.startsWith('Persona prose'), true)
+  const byCatalog = referenceFields(null, persona)
+  assert.equal(byCatalog.source, 'catalog')
+  assert.deepEqual(byCatalog.fields.map((row) => row.path), ['prefix', 'complete'])
+  const none = referenceFields(null, null)
+  assert.equal(none.source, 'none')
+  assert.deepEqual(none.fields, [])
+  // A section that only carries a type alias offers no field list either.
+  assert.equal(referenceFields(null, { interfaces: new Map() }).source, 'none')
 })
 
 console.log(`\n${passed} checks passed`)

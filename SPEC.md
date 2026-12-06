@@ -124,6 +124,7 @@ DSH 的 Agent 预设决定新会话可用的工具与运行方式。当前 Web �
 - YAML 预览验证：独立实例新建空白预设，切到 YAML 直接看到 `- id: preset-studio-preset`、`name: "新预设"` 与 `plugins: []`，并标注「草稿预览」；未保存时不再出现「读取 YAML 失败」。`/state` 同时返回 `titles.zh` 与 `titles.en`，客户端按界面语言解析。
 - 对比契约单测（`bundle/lib/diff.mjs` 为 golden contract）：组状态继承（禁用组 → 子行禁用，条件组 → 子行条件）、按 row id 对齐、只在一边/启停/配置/分组路径的分类与计数、重复 id 的稳定键、配置键序无关、相同预设全为 same、`configFields` 的叶子路径与数组下标、`configFieldDiff` 的 added/removed/changed。
 - 配置说明单测：生成目录按标记切包；接口解析支持 JSDoc 多行、可选标记与 `extends` 继承；schema 与目录合并时以 schema 的键集为准（目录多出的键不出现）；嵌套数组路径 `modelPolicies[].provider` 与说明贴齐。
+- 覆盖审计：`GET /plugins/preset-studio/config-reference/audit` 一次分类当前 profile 的全部行（`schema` / `catalog` / `no-config` / `unreadable`）。`no-config` 是正常答案（插件确实没有配置项）；发布前要求 `unreadable` 为 0——它表示模块没能加载，是真问题，宿主会按模块名记一次 warn。
 - 静态检查：`bundle/` 的 `npm run check` 先跑 ESLint（`no-unused-vars`、`no-undef`、`no-dupe-keys`、`no-unreachable`），再做语法检查；CI 通过同一条命令执行。
 - UI 冒烟：`pwsh test/ui-smoke.ps1` 启动临时 `DSH_HOME`/profile/动态端口，断言 1366×839 下侧栏开合无横向溢出、对比页行/配置摘要/diffbar、简易页 ID 的空值占位/非法校验/保存回填；脚本只做结构断言，密度与美观由 `test/ui-smoke.md` 的截图清单人工评审。
 - 对比页验证：独立实例中 official standard vs ptc 左右并排、默认渲染全部行（29 行与 30 行），相同行不铺底色且标记列为绿色 `=`，`tool-schedule` 显示为仅右侧绿色并追加在末尾；状态差异为琥珀色；每侧显示配置摘要，1366px 视口无横向溢出。

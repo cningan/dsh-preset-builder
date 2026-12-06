@@ -11,7 +11,7 @@ import { createRequire } from 'node:module'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import Schema from '@deepseek-ai/schemastery'
-import { annotateSpec, describeSchema, fieldsFromCatalog, flattenSpec, splitCatalog } from './lib/schema-doc.mjs'
+import { referenceFields, splitCatalog } from './lib/schema-doc.mjs'
 import { evaluateExpression, resolvePluginConfig } from './lib/expressions.mjs'
 import { addInactiveBundlePackages, addPresetOnlyPackages, buildInventory } from './lib/inventory.mjs'
 import {
@@ -88,6 +88,9 @@ async function dispatch(ctx, config, server, req, res) {
     if (req.method === 'GET' && route === '/config-reference') {
       return sendJson(res, await configReference(ctx, url))
     }
+    if (req.method === 'GET' && route === '/config-reference/audit') {
+      return sendJson(res, await auditReferences(ctx, url))
+    }
     if (req.method === 'POST' && route === '/yaml-preview') {
       if (!sameOrigin(server, req)) return sendJson(res, 403, { ok: false, error: 'cross-origin request rejected' })
       return sendJson(res, yamlPreview(await readJsonBody(req)))
@@ -130,10 +133,22 @@ async function dispatch(ctx, config, server, req, res) {
 
 // ---------- row config reference: live schema + generated catalog ----------
 
-/** Package name -> exported Config schema; null means "this package has none". */
+/**
+ * Every lookup ends in one of three answers, and the UI says which:
+ *
+ *  - `schema`      the plugin exports a Config schema (authoritative keys);
+ *  - `catalog`     no schema, but the installation's generated catalog
+ *                  documents the declared config type;
+ *  - `no-config`   the module loaded and declares nothing configurable;
+ *  - `unreadable`  the module could not be resolved or evaluated.
+ *
+ * A package without config is a normal answer, not a failure: claiming "cannot
+ * read the schema" for half the installed plugins is what hides real gaps.
+ */
 const schemaCache = new Map()
-/** Catalog document path -> package sections. */
 const catalogCache = new Map()
+/** Modules whose config declaration could not be read; logged once each. */
+const unreadableReported = new Set()
 
 /**
  * Resolve a plugin module the way the Loader does: from the profile patch's
@@ -176,41 +191,43 @@ function schemaFromEntry(ctx, rowId, name) {
 }
 
 /**
- * The row's own Config schema.
+ * Resolve one row's Config schema.
  *
- * A row the profile already mounts carries its schema on the resolved runtime,
- * which is authoritative and needs no resolution guesswork. A row that only
- * exists inside a preset has no runtime entry, so the package export is tried
- * next; when neither answers there is no schema to describe.
+ * `error === null` with `schema === null` is a real answer: the module loaded
+ * and simply has no Config. Only `error !== null` means the reference could
+ * not be read at all.
  */
 async function loadConfigSchema(ctx, rowId, name) {
-  if (typeof name !== 'string' || name.length === 0) return null
+  if (typeof name !== 'string' || name.length === 0) return { schema: null, error: 'the row names no module' }
   const key = `${rowId ?? ''}\u0000${name}`
   if (schemaCache.has(key)) return schemaCache.get(key)
-  let schema = schemaFromEntry(ctx, rowId, name)
-  if (schema === null) {
+  let result = { schema: schemaFromEntry(ctx, rowId, name), error: null }
+  if (result.schema === null) {
     try {
       const url = resolveModuleUrl(name, patchPathOf(ctx))
-      if (url !== null) {
+      if (url === null) {
+        result = { schema: null, error: `cannot resolve ${name} from the profile` }
+      } else {
         const module = await import(url)
         const candidate = module?.Config ?? module?.default?.Config
-        if (typeof candidate === 'function' && typeof candidate.toJSON === 'function') schema = candidate
+        result = typeof candidate === 'function' && typeof candidate.toJSON === 'function'
+          ? { schema: candidate, error: null }
+          : { schema: null, error: null }
       }
-    } catch {
-      schema = null
+    } catch (error) {
+      result = { schema: null, error: messageOf(error) }
     }
   }
-  schemaCache.set(key, schema)
-  return schema
+  schemaCache.set(key, result)
+  return result
 }
 
 /**
  * Locate the installed config catalog.
  *
- * The doc ships inside the installation's own `@deepseek-ai/dsh` package.
- * Its sections are generated from the plugin sources, so they carry the JSDoc
- * that says what a field means; the runtime schema carries only its name, type
- * and default.
+ * The doc ships inside the installation's own `@deepseek-ai/dsh` package and is
+ * generated from the plugin sources, so it carries the JSDoc that says what a
+ * field means; the runtime schema carries only its name, type and default.
  */
 function catalogFileOf(ctx, locale) {
   const chinese = typeof locale === 'string' && locale.toLowerCase().startsWith('zh')
@@ -223,7 +240,6 @@ function catalogFileOf(ctx, locale) {
   }
 }
 
-/** Package name -> parsed catalog section, or null when the doc is unavailable. */
 async function loadCatalog(ctx, locale) {
   const file = catalogFileOf(ctx, locale)
   if (file === null) return null
@@ -239,36 +255,68 @@ async function loadCatalog(ctx, locale) {
 }
 
 /**
- * One row's config reference: which keys exist and what they do.
- *
- * The schema decides the key set; the catalog fills in the author's prose.
- * A package the catalog does not cover still gets keys, types and defaults.
+ * Classify one row. Never throws, and never returns a bare failure: a plugin
+ * with no config is `no-config`, not an error.
  */
+async function referenceOfRow(ctx, rowId, name, locale) {
+  const catalog = await loadCatalog(ctx, locale)
+  const section = catalog === null ? null : (catalog.get(name) ?? null)
+  const { schema, error } = await loadConfigSchema(ctx, rowId, name)
+  const reference = referenceFields(schema, section)
+  if (reference.source !== 'none') {
+    return { ok: true, source: reference.source, documented: reference.source === 'schema' && section !== null, fields: reference.fields }
+  }
+  if (error === null) {
+    return { ok: false, reason: 'no-config', error: `${name} declares nothing configurable` }
+  }
+  if (!unreadableReported.has(name)) {
+    unreadableReported.add(name)
+    ctx.logger?.warn?.('preset-studio: cannot read the config declaration of %s: %s', name, error)
+  }
+  return { ok: false, reason: 'unreadable', error: `cannot read ${name}: ${error}` }
+}
+
+/** One row's config reference. */
 async function configReference(ctx, url) {
   const rowId = url.searchParams.get('rowId') ?? ''
   const name = url.searchParams.get('name') ?? ''
   const locale = url.searchParams.get('locale') ?? ''
   if (name.length === 0) return { ok: false, reason: 'no-row', error: 'the row does not name a plugin package' }
-  const catalog = await loadCatalog(ctx, locale)
-  const section = catalog === null ? null : (catalog.get(name) ?? null)
-  const schema = await loadConfigSchema(ctx, rowId, name)
-  if (schema === null) {
-    // No shipped schema (the plugin validates by hand): the catalog still
-    // documents the declared config type, so that is the best answer left.
-    const fields = section === null ? null : fieldsFromCatalog(section)
-    if (fields === null) {
-      return { ok: false, reason: 'no-schema', error: `${name} exposes no Config schema and the config catalog does not cover it` }
+  const result = await referenceOfRow(ctx, rowId, name, locale)
+  return { ...result, package: name, rowId }
+}
+
+/**
+ * Coverage over every row the inventory knows about.
+ *
+ * This is the guard against "one more package quietly has no reference": the
+ * counts and the list of unresolved rows are one request away, instead of
+ * being discovered by clicking into rows.
+ */
+async function auditReferences(ctx, url) {
+  const locale = url.searchParams.get('locale') ?? ''
+  const inventory = buildInventory(ctx)
+  const seen = new Set()
+  const counts = {}
+  const unresolved = []
+  let total = 0
+  for (const pkg of inventory.packages) {
+    for (const row of Array.isArray(pkg.rows) ? pkg.rows : []) {
+      const name = row.moduleName
+      if (typeof name !== 'string' || name.length === 0) continue
+      const key = `${row.id ?? ''}\u0000${name}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      total += 1
+      const result = await referenceOfRow(ctx, row.id, name, locale)
+      const label = result.ok === true ? result.source : result.reason
+      counts[label] = (counts[label] ?? 0) + 1
+      if (result.ok !== true) {
+        unresolved.push({ id: row.id ?? '', name, reason: result.reason, error: result.error })
+      }
     }
-    return { ok: true, package: name, rowId, source: 'catalog', documented: true, fields }
   }
-  return {
-    ok: true,
-    package: name,
-    rowId,
-    source: 'schema',
-    documented: section !== null,
-    fields: flattenSpec(annotateSpec(describeSchema(schema), section)),
-  }
+  return { ok: true, total, counts, unresolved }
 }
 
 function messageOf(error) {
