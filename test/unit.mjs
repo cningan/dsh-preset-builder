@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BEGIN, END, buildBlock, parseBlock, readBlock, replaceBlock, extractBlock, findOrphanBlock, insertBeginMarker, locateBlock, validatePresets, blockRevision } from '../bundle/lib/patch.mjs'
+import { BEGIN, END, buildBlock, parseBlock, readBlock, replaceBlock, extractBlock, findOrphanBlock, insertBeginMarker, locateBlock, scanModule, validatePresets, blockRevision } from '../bundle/lib/patch.mjs'
 import { describeDisabledExpression } from '../bundle/lib/platform.mjs'
 import { emitListItem, parseYaml } from '../bundle/lib/yaml.mjs'
 import { addInactiveBundlePackages, addPresetOnlyPackages, pickText, textMap } from '../bundle/lib/inventory.mjs'
@@ -16,6 +16,7 @@ import { canonicalConfig, configFieldDiff, configFields, diffPresetRows, flatten
 import { evaluateExpression, resolvePluginConfig, resolveValue } from '../bundle/lib/expressions.mjs'
 import { CORRECT_WINDOW, INPUT_WINDOW, rememberOffset, rememberScroll, shouldApply, shouldRemember } from '../bundle/lib/scroll-memory.mjs'
 import { mergeCustomRows } from '../bundle/lib/presets.mjs'
+import { HIDDEN, buildDraftPrompt, describeSchema, officialProviders, parseDraftResponse, redactConfig, restoreConfig, undeclaredFields, validateConfigValue } from '../bundle/lib/config-draft.mjs'
 
 let passed = 0
 function test(name, fn) {
@@ -129,6 +130,77 @@ test('a foreign row appended to a CRLF module is preserved', () => {
   const after = replaceBlock(block + foreign, buildBlock([preset]))
   assert.ok(after.includes('- id: llm-pi-ai'))
   assert.ok(after.indexOf('- id: llm-pi-ai') > after.indexOf('preset-studio-my-mode'))
+})
+
+/** A module whose only row carries a persona prompt as a block scalar. */
+function personaModule(body, scalar = '|') {
+  return [
+    '# user rows stay above the block',
+    '- id: plugin-market',
+    '  name: "@deepseek-ai/dsh-plugin-market"',
+    BEGIN,
+    '- insert:',
+    '    - id: preset-studio-demo',
+    '      name: "@deepseek-ai/dsh-agent-preset"',
+    '      config:',
+    '        id: demo',
+    '        plugins:',
+    '          - id: persona',
+    '            name: "@deepseek-ai/dsh-persona"',
+    '            config:',
+    `              prefix: ${scalar}`,
+    ...body,
+  ].join('\n') + '\n'
+}
+
+const markdownPrompt = [
+  '                你是一个聊天助手。',
+  '',
+  '                ## 语气',
+  '                友善、耐心、温暖。',
+  '',
+  '                ## 风格',
+  '                请跟着做。',
+]
+
+test('a markdown prompt in a block scalar stays inside the module and round-trips', () => {
+  const before = personaModule(markdownPrompt)
+  const model = parseBlock(extractBlock(before))
+  const after = replaceBlock(before, buildBlock(model))
+  // Issue #2: line-form ownership used to read the indented `## 语气` line as a
+  // foreign comment, move the block-scalar body above BEGIN and break the file.
+  assert.deepEqual(scanModule(after).foreign, [])
+  assert.ok(after.indexOf('## 语气') > after.indexOf(BEGIN), 'prompt body must stay inside the module')
+  const parsed = parseBlock(extractBlock(after))
+  assert.equal(parsed.presets.length, 1)
+  assert.equal(parsed.presets[0].plugins[0].config.prefix, '你是一个聊天助手。\n\n## 语气\n友善、耐心、温暖。\n\n## 风格\n请跟着做。\n')
+  assert.deepEqual(parseYaml(after).length, 2, 'the file must stay one top-level array with both rows')
+  assert.equal(replaceBlock(after, buildBlock(parseBlock(extractBlock(after)))), after, 'a second save must not move anything')
+})
+
+test('a list-shaped prompt with "- " lines and a "# locks:" line is not cut apart', () => {
+  const before = personaModule([
+    '                # 规则',
+    '                - 不要输出 emoji',
+    '                - 不要复述问题',
+    '                # locks: fake, ids',
+    '                ## 风格',
+    '                请跟着做。',
+  ], '|-')
+  const after = replaceBlock(before, buildBlock(parseBlock(extractBlock(before))))
+  assert.deepEqual(scanModule(after).foreign, [])
+  assert.deepEqual(parseBlock(extractBlock(after)).locks, [])
+  const text = parseBlock(extractBlock(after)).presets[0].plugins[0].config.prefix
+  assert.ok(text.includes('- 不要输出 emoji'))
+  assert.ok(text.includes('# locks: fake, ids'))
+})
+
+test('a folded block scalar keeps its content in place', () => {
+  const before = personaModule(['                ## 语气', '                友善。'], '>-')
+  const after = replaceBlock(before, buildBlock(parseBlock(extractBlock(before))))
+  assert.deepEqual(scanModule(after).foreign, [])
+  assert.ok(after.indexOf('## 语气') > after.indexOf(BEGIN))
+  assert.equal(parseBlock(extractBlock(after)).presets[0].plugins[0].config.prefix, '## 语气 友善。')
 })
 
 test('removing the last managed preset keeps rows that follow the module', () => {
@@ -642,5 +714,112 @@ test('one preset id gets one row, and a stale draft keeps it', () => {
     ['x'])
 })
 
+
+
+// ---------- natural-language config draft (issue #3) ----------
+
+test('only first-party model routes may draft a configuration', () => {
+  const providers = [
+    { id: 'opencode-go', name: 'OpenCode' },
+    { id: 'deepseek-account', name: 'Account' },
+    { id: 'deepseek-official', name: 'Official' },
+    null,
+  ]
+  assert.deepEqual(officialProviders(providers).map((provider) => provider.id), ['deepseek-account', 'deepseek-official'])
+  assert.deepEqual(officialProviders([]), [])
+  assert.deepEqual(officialProviders(undefined), [])
+})
+
+test('a schema is rendered as readable field specs, not the uid/refs graph', () => {
+  const schema = {
+    type: 'object',
+    meta: { default: {} },
+    dict: {
+      thresholdRatio: { type: 'number', meta: { default: 0.4, min: 0, max: 1, description: '窗口比例' } },
+      mode: { type: 'union', meta: {}, list: [{ type: 'const', value: 'a' }, { type: 'const', value: 'b' }] },
+      tags: { type: 'array', meta: {}, inner: { type: 'string', meta: {} } },
+      nested: { type: 'object', meta: {}, dict: { deep: { type: 'boolean', meta: {} } } },
+    },
+  }
+  const spec = describeSchema(schema)
+  assert.equal(spec.type, 'object')
+  assert.deepEqual(spec.fields.thresholdRatio, { type: 'number', description: '窗口比例', default: 0.4, min: 0, max: 1 })
+  assert.deepEqual(spec.fields.mode, { type: 'enum', values: ['a', 'b'] })
+  assert.deepEqual(spec.fields.tags, { type: 'array', items: { type: 'string' } })
+  assert.equal(spec.fields.nested.fields.deep.type, 'boolean')
+})
+
+test('a drafted config is checked against declared fields and the schema itself', () => {
+  const schema = {
+    type: 'object',
+    dict: { ratio: { type: 'number', meta: {} }, nested: { type: 'object', meta: {}, dict: { deep: { type: 'boolean', meta: {} } } } },
+  }
+  assert.deepEqual(undeclaredFields(schema, { ratio: 0.4, nested: { deep: true } }), [])
+  assert.deepEqual(undeclaredFields(schema, { ratio: 0.4, bogus: 1, nested: { deep: true, extra: 2 } }), ['bogus', 'nested.extra'])
+  // A schemastery schema is callable *and* a node; the call is what rejects
+  // types, exactly like the Loader.
+  const strict = (value) => { if (typeof value.ratio !== 'number') throw new Error('$.ratio expected number') }
+  strict.type = 'object'
+  strict.dict = schema.dict
+  assert.deepEqual(validateConfigValue(strict, { ratio: 1 }), [])
+  assert.deepEqual(validateConfigValue(strict, { ratio: 'x' }), ['$.ratio expected number'])
+  assert.deepEqual(validateConfigValue(strict, { ratio: 1, extra: true }), ['extra is not a declared field'])
+  assert.deepEqual(validateConfigValue(strict, [1]), ['the draft must be a JSON object'])
+})
+
+test('a model reply is read as an envelope, a bare config, or a fenced block', () => {
+  assert.deepEqual(parseDraftResponse('{"config":{"ratio":0.5},"rationale":"按 450K 推算"}'),
+    { config: { ratio: 0.5 }, rationale: '按 450K 推算' })
+  assert.deepEqual(parseDraftResponse('{"ratio":0.5}'), { config: { ratio: 0.5 }, rationale: '' })
+  assert.deepEqual(parseDraftResponse('好的：\n```json\n{"config":{"a":1}}\n```'),
+    { config: { a: 1 }, rationale: '' })
+  assert.throws(() => parseDraftResponse('无法完成'), /did not return a JSON object/)
+  assert.throws(() => parseDraftResponse('{"config": 3}'), /did not return a configuration object/)
+})
+
+test('the draft prompt carries the row, its schema and the instruction', () => {
+  const prompt = buildDraftPrompt({
+    rowId: 'compaction-basic',
+    name: '@deepseek-ai/dsh-compaction-basic',
+    currentConfig: { thresholdRatio: 0.4 },
+    schemaSpec: { type: 'object', fields: { thresholdRatio: { type: 'number' } } },
+    instruction: '最晚 450K 触发',
+    issues: ['unknown field foo'],
+  })
+  assert.match(prompt.system, /JSON object and nothing else/)
+  const text = prompt.messages[0].content[0].text
+  assert.match(text, /Row id: compaction-basic/)
+  assert.match(text, /"thresholdRatio": 0.4/)
+  assert.match(text, /Instruction: 最晚 450K 触发/)
+  assert.match(text, /previous attempt was rejected: unknown field foo/)
+  assert.equal(buildDraftPrompt({ rowId: '', name: 'x', currentConfig: {}, schemaSpec: {}, instruction: 'y' })
+    .messages[0].content[0].text.includes('Row id:'), false)
+})
+
+
+test('secret-looking values never reach the model and come back intact', () => {
+  const config = {
+    apiKey: 'sk-live-123',
+    apiKeyEnv: 'DEEPSEEK_API_KEY',
+    providers: { opencode: { token: 'tok-9', baseURL: 'https://example.com' } },
+    list: [{ password: 'pw-1', label: 'a' }],
+    ratio: 0.4,
+  }
+  const hidden = []
+  const prompt = redactConfig(config, '', hidden)
+  assert.equal(prompt.apiKey, HIDDEN)
+  assert.equal(prompt.apiKeyEnv, 'DEEPSEEK_API_KEY', 'an env var name is not a secret')
+  assert.equal(prompt.providers.opencode.token, HIDDEN)
+  assert.equal(prompt.list[0].password, HIDDEN)
+  assert.equal(JSON.stringify(prompt).includes('sk-live-123'), false)
+  assert.equal(hidden.length, 3)
+  // The model repeats the placeholder; the real value wins regardless.
+  const restored = restoreConfig({ ...prompt, apiKey: HIDDEN, extra: 1 }, hidden)
+  assert.equal(restored.apiKey, 'sk-live-123')
+  assert.equal(restored.providers.opencode.token, 'tok-9')
+  assert.equal(restored.list[0].password, 'pw-1')
+  assert.equal(restored.extra, 1)
+  assert.equal(restoreConfig({}, hidden).apiKey, 'sk-live-123')
+})
 
 console.log(`\n${passed} checks passed`)

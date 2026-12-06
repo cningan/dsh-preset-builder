@@ -143,6 +143,18 @@ window.__ModuleLoader__.load({
       remove: '移出',
       config: '配置',
       resetConfig: '重置为全局',
+      draftLabel: '用一句话描述这一行的配置',
+      draftPlaceholder: '例如：最晚 450K 触发自动压缩',
+      draftGenerate: '生成草稿',
+      draftRunning: '生成中…',
+      draftApply: '应用草稿',
+      draftDiscard: '放弃草稿',
+      draftHint: '只生成该行 config 的草稿；应用后仍要点「保存」才会写入文件。',
+      draftUnavailable: '不可用：{reason}',
+      draftRationale: '理由',
+      draftChanges: '将改动',
+      draftSame: '模型返回的配置与当前一致',
+      draftFailed: '生成失败',
       platformReadonly: '平台条件行，开关只读',
       disabledLabel: '已禁用',
       conditional: '条件启用',
@@ -372,6 +384,18 @@ window.__ModuleLoader__.load({
       remove: 'Remove',
       config: 'Config',
       resetConfig: 'Reset to global',
+      draftLabel: 'Describe this row in one sentence',
+      draftPlaceholder: 'e.g. compact no later than 450K',
+      draftGenerate: 'Draft',
+      draftRunning: 'Drafting…',
+      draftApply: 'Apply draft',
+      draftDiscard: 'Discard',
+      draftHint: 'Drafts this row only; nothing is written until you save.',
+      draftUnavailable: 'Unavailable: {reason}',
+      draftRationale: 'Why',
+      draftChanges: 'Changes',
+      draftSame: 'The draft matches the current config',
+      draftFailed: 'Draft failed',
       platformReadonly: 'Platform-conditional row: read-only',
       disabledLabel: 'disabled',
       conditional: 'conditional',
@@ -1523,6 +1547,107 @@ window.__ModuleLoader__.load({
 
     const PROSE_KEY = /(section|prefix|suffix|prompt|instruction|instructions|description|content|text|message|template|role|persona|note)/i
 
+    function formatDraftValue(value) {
+      if (value === undefined) return '∅'
+      if (typeof value === 'string') return value.length > 80 ? value.slice(0, 77) + '…' : value
+      return JSON.stringify(value)
+    }
+
+    /**
+     * Natural-language config draft (issue #3).
+     *
+     * The draft only ever lands in the workbench draft: it is diffed against
+     * the row's current config, applied on request, and still needs the normal
+     * save + pre-mount verification. The entry hides itself when no
+     * first-party model route is registered, and says why.
+     */
+    function ConfigDraftPanel({ api, preset, row, value, onApply }) {
+      const t = api.t
+      const [instruction, setInstruction] = React.useState('')
+      const [running, setRunning] = React.useState(false)
+      const [draft, setDraft] = React.useState(null)
+      const [error, setError] = React.useState('')
+      React.useEffect(() => {
+        setDraft(null)
+        setError('')
+      }, [row.id])
+      const status = api.draftStatus
+      const available = status === null || status === undefined || status.available !== false
+      if (!available) {
+        return h('div', { style: { ...styles.muted, fontSize: 11, padding: '4px 8px' } },
+          t('draftLabel') + ' · ' + t('draftUnavailable', { reason: status.message || status.reason || '' }))
+      }
+      const run = async () => {
+        const sentence = instruction.trim()
+        if (running || sentence.length === 0) return
+        setRunning(true)
+        setError('')
+        try {
+          const body = await api.requestConfigDraft(preset, row, sentence)
+          setDraft({ config: body.config, rationale: typeof body.rationale === 'string' ? body.rationale : '' })
+        } catch (cause) {
+          const body = cause?.body
+          setError(t('draftFailed') + ': ' + String(body?.error ?? cause?.message ?? cause))
+        } finally {
+          setRunning(false)
+        }
+      }
+      const changes = draft === null ? [] : configFieldDiff(value, draft.config)
+      return h('div', {
+        style: {
+          display: 'flex', flexDirection: 'column', gap: 6, padding: '8px',
+          borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)',
+        },
+      },
+        h('div', { style: { fontSize: 11, opacity: 0.8 } }, t('draftLabel')),
+        h('div', { style: { display: 'flex', gap: 6 } },
+          h('input', {
+            style: { ...styles.input, flex: '1 1 auto' },
+            value: instruction,
+            placeholder: t('draftPlaceholder'),
+            onChange: (event) => setInstruction(event.target.value),
+            onKeyDown: (event) => { if (event.key === 'Enter') void run() },
+          }),
+          h('button', {
+            type: 'button',
+            style: styles.button,
+            disabled: running || instruction.trim().length === 0,
+            onClick: () => void run(),
+          }, running ? t('draftRunning') : t('draftGenerate'))),
+        h('div', { style: { ...styles.muted, fontSize: 10 } }, t('draftHint')),
+        error.length > 0 ? h('div', { style: styles.errorBox }, error) : null,
+        draft === null
+          ? null
+          : h('div', {
+              style: {
+                display: 'flex', flexDirection: 'column', gap: 4, padding: 6, borderRadius: 6,
+                background: 'color-mix(in srgb, currentColor 4%, transparent)',
+              },
+            },
+              draft.rationale.length > 0
+                ? h('div', { style: { fontSize: 11, opacity: 0.82 } }, t('draftRationale') + '：' + draft.rationale)
+                : null,
+              changes.length === 0
+                ? h('div', { style: styles.muted }, t('draftSame'))
+                : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+                    h('div', { style: { ...styles.muted, fontSize: 11 } }, t('draftChanges') + ' · ' + changes.length),
+                    changes.map((change) => h('div', {
+                      key: change.path,
+                      style: { display: 'flex', gap: 6, alignItems: 'baseline', flexWrap: 'wrap', fontSize: 11 },
+                    },
+                      h('code', { style: styles.code }, change.path),
+                      h('span', { style: { opacity: 0.55, textDecoration: 'line-through' } }, formatDraftValue(change.left)),
+                      h('span', { style: { opacity: 0.55 } }, '→'),
+                      h('span', null, formatDraftValue(change.right))))),
+              h('div', { style: { display: 'flex', gap: 6 } },
+                h('button', {
+                  type: 'button', style: styles.button,
+                  disabled: changes.length === 0,
+                  onClick: () => onApply(draft.config),
+                }, t('draftApply')),
+                h('button', { type: 'button', style: styles.button, onClick: () => setDraft(null) }, t('draftDiscard')))))
+    }
+
     function ConfigEditor({ api, preset, row }) {
       const t = api.t
       const [value, setValue] = React.useState(() => clone(row.config ?? {}))
@@ -1607,7 +1732,11 @@ window.__ModuleLoader__.load({
             },
           }, t('apply')),
           h('button', { type: 'button', style: styles.button, onClick: () => api.resetRowConfig(preset.id, row.id) }, t('resetConfig')),
-          h('button', { type: 'button', style: styles.button, onClick: () => api.toggleConfig(row.id) }, t('cancel'))))
+          h('button', { type: 'button', style: styles.button, onClick: () => api.toggleConfig(row.id) }, t('cancel'))),
+        h(ConfigDraftPanel, {
+          api, preset, row, value,
+          onApply: (config) => api.applyRowConfig(preset.id, row.id, config),
+        }))
     }
 
     function RowView({ api, preset, row, depth, readOnly }) {
@@ -3007,6 +3136,16 @@ window.__ModuleLoader__.load({
         found.list.splice(target, 0, row)
       })
 
+      const requestConfigDraft = (preset, row, instruction) => requestJson('/config-draft', {
+        method: 'POST',
+        body: JSON.stringify({
+          rowId: row.id,
+          name: row.name,
+          currentConfig: row.config ?? {},
+          instruction,
+        }),
+      })
+
       const applyRowConfig = (presetId, rowId, config) => mutatePlugins(presetId, (plugins) => {
         const found = locate(plugins, rowId)
         if (found !== undefined) found.row.config = config
@@ -3179,6 +3318,7 @@ window.__ModuleLoader__.load({
         resolveText,
         inactiveModules, inactiveUsage, activeRowIds, conflictUsage,
         view, tab, menuOpen, collapsed, configEditorId, isolateEditorId, selectedGroupId, warnings, baseRevision,
+        draftStatus: state?.draft ?? null, requestConfigDraft,
         officialPresets, foreignPresets, page, presetChoices, dataVersion,
         setMenuOpen, setView, setTab, setNotice, setPage, localPreset, loadPresetRows,
         clearCompareCache: () => compareCache.current.clear(),
