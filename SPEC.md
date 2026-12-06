@@ -154,6 +154,7 @@ DSH 的 Agent 预设决定新会话可用的工具与运行方式。当前 Web �
 
 ## 备注
 
+- 全量核对（0.9.0，本机安装 338 个官方包）：148 个导出 Config schema、184 个没有配置、1 个（`dsh-plan-mode`）走配置目录；另有 5 个无法导入——`@deepseek-ai/dsh`（只有 bin）、`dsh-web-frontend`（只导出 dist）、`node-addon-system`（只有子路径导出）、`libreoffice-kit-win32-x64`（原生载荷）、`dsh-desktop-host`（主机引导，导入即调 Electron）。这 5 个都没有可作为预设行的根入口，不构成配置说明的缺口。
 - 行配置说明只读且纯本地：读插件导出的 Config schema 与安装目录里的配置目录文档，不调用模型、不发网络请求。说明文字是插件作者写下的源码注释（官方包多为英文）；第三方包没有目录条目时只显示键、类型、默认值与范围。
 - 未开 Bundle 的冲突只能提示，不能阻止用户之后在 profile 层启用该 bundle；启用后如果预设仍声明同一模块，重复挂载需要用户自行处理。发现范围仅限 profile 的直接依赖；未安装或非直接依赖的 bundle 不会出现在抽屉。
 - 预设声明 schema 只有 `id`、`name`、`description`、`order`、`plugins`，没有图标字段；工作台内不使用自定义图标。
