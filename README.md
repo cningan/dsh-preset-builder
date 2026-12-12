@@ -10,14 +10,14 @@ DSH's Web UI can show a preset's configuration (read-only YAML) and make one the
 
 - A three-page capsule nav in the top bar: **Simple**, **Standard**, **Compare**. Standard is the three-column workbench; Simple edits only the name and persona prompt; Compare puts any two presets side by side.
 - **View memory**: switching to another sidebar panel or reloading the page reopens the workshop on the page, preset, structure/package view, composition/YAML tab, collapsed groups, collection target and scroll offsets you left it on; Compare keeps its A/B pair and the "only differences" filter, and Simple keeps its base and the preset it was editing. Only the position is remembered — every open still reloads state from the Host. Unsaved drafts survive a panel switch (a full page reload still drops them, so save to keep the work).
-- Simple page: pick any preset as the base, then change its name, ID, description and persona prompt and save; an official or foreign base is copied to a custom preset first. The ID is editable until the first save and falls back to an auto-generated one when left blank. Rows, groups, packages and YAML stay hidden to keep the first edit small.
+- Simple page: pick any preset as the base, then change its name, ID, description and persona prompt and save; a built-in or plugin-declared preset is saved as an override row, and only a runtime-registered preset is copied first. ID is editable before the first save and shows an "auto" placeholder when empty. Rows, groups, packages and YAML stay out of the way; a locked preset is read-only.
 - Left-sidebar entry **预设工坊 / Preset Workshop** with a three-column workspace: preset list, composition area, package drawer.
-- Two categories only: the four official presets are permanently read-only; every other preset is a **custom** preset with the same management surface.
-- Create a preset from blank, from an official preset, or from another custom preset; edit name, description and order; **rename the preset id before its first save** (lowercase letters, digits, hyphens; duplicates rejected). A new preset takes the number after the highest existing one (the four official presets own 1–4), so numbers never collide.
+- **One management model for every preset**: built-in presets, presets declared by other bundles, and your own presets sit in one list with a source badge (built-in / plugin-declared / created / overridden). Editing a built-in or plugin-declared preset needs no "adopt" step: the first edit enters the draft and saving writes an override row by the original Loader row id (this profile only, the original plugin untouched). Built-in presets can be restored to default at any time. The built-in roster is **discovered from the installation** (`presets/*.patch.y[a]ml`), so a preset a DSH release adds appears automatically.
+- **ID conflicts are visible and repairable**: if a DSH release ships a built-in preset whose id you already used for your own preset, the workshop marks "ID conflict" and offers a one-click rename instead of letting your preset silently fail activation (this is exactly why a "chat" preset broke on the 0.3.0 upgrade).
 - **Copying an official preset is ready to save**: a `!!js` value that depends on the shipped file (Creator's `customSkillDirs`, for example) is evaluated against that file while copying, so the copy holds a concrete value. If an expression cannot run from the profile patch, saving names the row, the expression and what to do instead of reporting `expected string but got [object Object]`.
 - Presets with pending changes show a "unsaved" badge; untouched presets stay quiet.
-- Presets declared by other bundles can be **adopted** and then edited like your own; any custom preset can be **locked** to opt out of management.
-- Deleting a custom preset takes effect immediately; adopted/foreign declarations leave a disabled tombstone so a bundle update cannot resurrect them.
+- Presets declared by other bundles are editable like your own; any preset can be **locked** to opt out of management.
+- Deleting takes effect immediately and follows where the declaration lives: a created preset drops its insert row; an override drops the override row and restores the original declaration; a built-in or plugin declaration itself gets a disabled tombstone (enable it again at any time).
 - **The managed module is located by content; comments are documentation**: deleting the `# >>> dsh-preset-builder managed block …` opening comment does not affect reads or writes — the Workshop still recognises the module from its `preset-studio-<id>` rows and agent-preset declarations, and offers a non-blocking **Restore comment** action. **The module has no closing comment**: when another tool (the official settings page, for example) appends config to the end of the file, the row lands after the module and is never swallowed by the next save. Legacy `dsh-preset-studio` comments and `# <<< …` closing markers are migrated on the next save.
 - Collect packages and their rows into the preset, with automatic package groups for multi-row packages.
 - The package drawer only offers **statically disabled** rows (`disabled: true`, i.e. preset-only rows); rows active in the Host or decided by a condition stay uncollectable so a later condition flip cannot register the plugin twice. **A package whose rows are all active is not shown at all** (official and third-party alike; see Design notes); official rows active in the Host remain folded under "Host-managed". Rows already declared in the current preset are filtered out too.
@@ -42,13 +42,13 @@ DSH's Web UI can show a preset's configuration (read-only YAML) and make one the
 - Read-only YAML view with one-click copy.
 - `sidebarEntry` plugin setting hides the sidebar entry.
 
-Declarations are written into the profile's user patch layer as a marked managed block (`insert` creations, per-loader-row overrides for adopted presets, `disabled` tombstones, and a `# locks:` list), so the created presets are ordinary `@deepseek-ai/dsh-agent-preset` rows: same registry, same picker, no special handling anywhere else. Saves are hot-applied through HMR; when HMR is unavailable the UI says a restart is required.
+Declarations are written into the profile's user patch layer as a marked managed block (`insert` creations, per-loader-row overrides when a built-in or plugin-declared preset is edited, `disabled` tombstones, a `# locks:` list), so every preset is an ordinary `@deepseek-ai/dsh-agent-preset` row: same registry, same picker, nothing special elsewhere.
 
 ## Boundaries
 
-- The four official presets are permanently read-only and can be copied.
-- Foreign custom presets must be adopted before editing; presets registered at runtime without a Loader declaration row cannot be adopted.
-- Locked presets are never saved, deleted or adopted; they render read-only.
+- Built-in presets are directly editable (as an override row); they can also be copied into a new preset.
+- Runtime-registered presets without a Loader declaration row cannot be overridden; they can be viewed and copied.
+- Locked presets are never saved, deleted or overridden; they render read-only.
 - No "set as default", no "start a session with this preset" (use the official settings page).
 - No bundle export/import; the YAML view is the sharing path.
 - No Agent tool and no cross-profile sharing.
@@ -67,20 +67,20 @@ Install this repository's `bundle/` as a bundle through DSH's `plugin_manager` (
 
 ## Status
 
-v0.6.0 installable. Verified in an **isolated DSH instance** (separate `DSH_HOME` and a temporary profile) through the UI: the centred three-page capsule nav and per-page subtitles, the Simple page (copy an official preset, edit name, ID, description and persona, clear the ID to see the auto placeholder, save, reload and confirm persistence), the Standard three-column layout, blank-preset creation, id rename, package collection, save, lock/unlock, immediate deletion, automatic preset-only package discovery (persona), and the YAML draft preview. The Compare page verified side-by-side alignment between official Standard and PTC with all rows shown (29 vs 30), the Git-style diff colours and legend, inline config previews, a full-width field-difference bar with expandable `prefix` values, an unsaved-draft comparison (draft badge plus a field-level difference), "differences only", and the A/B swap, at a 1366px viewport with no horizontal overflow. A manually inserted foreign declaration in that profile also verified adoption → edit → delete-with-tombstone. Pre-save mount validation, acceptance of the official Standard composition, rejection of host-service conflicts, and 20 unit checks all pass.
+v0.10.0 installable, adapted to DSH 0.3.0-rc.1 (built-in presets standard / chat / ptc / minimal / cordis). Verified in an **isolated DSH instance** (separate `DSH_HOME` and a temporary profile): built-ins are discovered from the installation and show localized names; a created preset reusing a built-in id is marked as an ID conflict, its save is refused, and a rename makes it save while the built-in stays; editing a built-in writes a `preset-chat` override row (`overridden: true`, still built-in) and restoring the default returns to the shipped declaration; disabling `ptc` writes a tombstone and enabling it restores it. UI re-checked for the three-page capsule, three-column layout, create/rename/collect/save/lock, the simple page's ID clearing and save, the compare page's config diffbar and draft comparison, and no horizontal overflow at 1366px. 55 pure checks pass.
 
 ## Verification
 
-- `node test/unit.mjs`: managed-block round trip, empty-root insertion, idempotence, platform expression parsing, `!!js` tags, the adoption/tombstone/lock model, multiline block scalars, preset-only package merging, and the comparison contract (group-state inheritance, row-id alignment, state/config/path classification, field-level config flattening, duplicate ids, key-order-independent configs).
-- `ci.yml`: install, ESLint + syntax checks, 20 unit checks, and `npm pack --dry-run` on push/PR.
+- `node test/unit.mjs`: managed-block round trip, empty-root insertion, idempotence, platform expression parsing, `!!js` tags, shipped-preset discovery, duplicate-declaration conflicts, delete-mode selection, the override/tombstone/lock model, multiline block scalars, preset-only package merging, and the comparison contract (group-state inheritance, row-id alignment, state/config/path classification, field-level config flattening, duplicate ids, key-order-independent configs).
+- `ci.yml`: install, ESLint + syntax checks, 55 unit checks, and `npm pack --dry-run` on push/PR.
 - `pwsh test/ui-smoke.ps1`: isolated UI smoke (temporary `DSH_HOME` + profile) asserting the 1366px layout, compare previews/diffbar, and the Simple-page ID empty-state/validation/save path. Add `-Screenshots` for the visual review.
-- HTTP smoke: `/state`, `/preset-source`, `/save`, `/presets/delete` and `/presets/lock`; deletion removes the preset from the registry immediately, and a locked preset ignores save payloads.
+- HTTP smoke: `/state`, `/preset-source`, `/save`, `/presets/delete` (delete / revert / disable), `/presets/enable` and `/presets/lock`; a conflicting id is refused on save, deletion removes the preset from the registry immediately, and a locked preset ignores save payloads.
 
 ## Release
 
 Day-to-day releases run in GitHub Actions; do not publish by hand:
 
-- `ci.yml`: install, ESLint + syntax checks, 20 unit checks, and `npm pack --dry-run` on push/PR.
+- `ci.yml`: install, ESLint + syntax checks, 55 unit checks, and `npm pack --dry-run` on push/PR.
 - `publish.yml`: a `v*` tag publishes through GitHub OIDC (Trusted Publishing) and opens a GitHub Release with the tgz; the tag must equal `bundle/package.json`'s version or the run fails first.
 - Release flow: change code → `npm version patch|minor|major` inside `bundle/` → `git push --follow-tags`.
 - Only the very first publish of a new package is allowed to run `npm publish` manually.

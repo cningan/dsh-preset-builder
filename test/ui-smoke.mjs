@@ -126,9 +126,18 @@ try {
   const stateReads = await page.evaluate(() => (window.__uiSmokeFetches ?? []).filter((url) => url.includes('/preset-studio/state')).length)
   expect('opening the workshop reads state once', stateReads === 1, stateReads)
 
+  // A freshly created preset is the editable baseline: the simple page edits any
+  // preset in place now, and only an unsaved preset exposes an editable ID.
+  await page.click('css=.ps-new')
+  await wait(300)
+  await page.click('loc=role:button[name="空白预设"]')
+  await wait(900)
+  const createdId = await page.evaluate(() => document.querySelector('.ps-preset-active code')?.textContent?.trim() ?? '')
+  expect('a blank preset is created and selected', createdId.length > 0, createdId)
+
   await page.click('css=.ps-topnav button:nth-child(1)')
   await wait(600)
-  expect('simple base picker', await setSelect('基础预设', 'standard'))
+  expect('simple base picker', await setSelect('基础预设', createdId))
   await wait(400)
   if (await page.evaluate(() => Boolean([...document.querySelectorAll('button')].find((button) => button.textContent.trim() === '复制并编辑')))) {
     await page.click('loc=role:button[name="复制并编辑"]')
@@ -136,7 +145,7 @@ try {
   }
   expect('simple ID field appears', await page.evaluate(() => Boolean(document.querySelector('#ps-simple-id'))))
   const draftId = await page.evaluate(() => document.querySelector('#ps-simple-id').value)
-  expect('new copy has a draft ID', draftId.length > 0, draftId)
+  expect('the created preset has a draft ID', draftId.length > 0, draftId)
   await page.fill('css=#ps-simple-persona', 'UI smoke persona')
   await wait(500)
 
@@ -184,7 +193,7 @@ try {
     value: document.querySelector('#ps-simple-id').value,
     disabled: document.querySelector('#ps-simple-id').disabled,
   }))
-  expect('new copy exposes an editable ID', initial.value.length > 0 && initial.disabled === false, initial)
+  expect('a created preset exposes an editable ID', initial.value.length > 0 && initial.disabled === false, initial)
 
   await page.fill('css=#ps-simple-id', '')
   await wait(300)

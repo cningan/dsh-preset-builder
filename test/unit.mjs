@@ -15,7 +15,7 @@ import { conflictUsage, inactiveUsage, isCollectableRow } from '../bundle/lib/ru
 import { canonicalConfig, configFieldDiff, configFields, diffPresetRows, flattenPresetRows } from '../bundle/lib/diff.mjs'
 import { evaluateExpression, resolvePluginConfig, resolveValue } from '../bundle/lib/expressions.mjs'
 import { CORRECT_WINDOW, INPUT_WINDOW, rememberOffset, rememberScroll, shouldApply, shouldRemember } from '../bundle/lib/scroll-memory.mjs'
-import { mergeCustomRows } from '../bundle/lib/presets.mjs'
+import { deleteModeOf, duplicateDeclaration, mergeCustomRows, readShippedPreset, shippedPresetIds } from '../bundle/lib/presets.mjs'
 import { annotateSpec, describeSchema, fieldsFromCatalog, flattenSpec, interfaceFields, referenceFields, splitCatalog, zodSchemaNode } from '../bundle/lib/schema-doc.mjs'
 
 let passed = 0
@@ -891,4 +891,71 @@ test('a zod-declared Config is projected into the same field tree', () => {
   assert.equal(zodSchemaNode({ _def: { typeName: 'ZodPromise' } }), null)
 })
 
-console.log(`\n${passed} checks passed`)
+async function testAsync(name, fn) {
+  await fn()
+  passed += 1
+  console.log(`ok ${passed} - ${name}`)
+}
+
+await testAsync('shipped presets are discovered from the Web bundle directory', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ps-shipped-'))
+  try {
+    await writeFile(join(dir, 'chat.patch.yml'), [
+      '- insert:',
+      '    - id: preset-chat',
+      "      name: '@deepseek-ai/dsh-agent-preset'",
+      '      config:',
+      '        id: chat',
+      '        order: 2',
+      '        plugins:',
+      '          - id: tool-web',
+      "            name: '@deepseek-ai/dsh-tool-web'",
+      '',
+    ].join('\n'), 'utf8')
+    await writeFile(join(dir, 'minimal.patch.yaml'), [
+      '- insert:',
+      '    - id: preset-minimal',
+      "      name: '@deepseek-ai/dsh-agent-preset'",
+      '      config:',
+      '        id: minimal',
+      '        plugins: []',
+      '',
+    ].join('\n'), 'utf8')
+    await writeFile(join(dir, 'NOTES.md'), 'not a preset', 'utf8')
+    assert.deepEqual(shippedPresetIds(dir), ['chat', 'minimal'])
+    const chat = await readShippedPreset('chat', dir)
+    assert.equal(chat.id, 'chat')
+    assert.equal(chat.order, 2)
+    assert.deepEqual(chat.plugins.map((row) => row.id), ['tool-web'])
+    assert.equal(await readShippedPreset('ptc', dir), null)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a created preset reusing a declared id is a conflict; an override is not', () => {
+  assert.equal(duplicateDeclaration({ id: 'my-mode', managedCreated: false, declaredRowIds: ['preset-my-mode'] }), undefined)
+  assert.deepEqual(
+    duplicateDeclaration({ id: 'chat', managedCreated: true, declaredRowIds: ['preset-chat'], shipped: true }),
+    { kind: 'builtin', rowIds: ['preset-chat'] },
+  )
+  // A shipped preset whose declaration row is absent still conflicts by id.
+  assert.deepEqual(
+    duplicateDeclaration({ id: 'chat', managedCreated: true, shipped: true }),
+    { kind: 'builtin', rowIds: ['preset-chat'] },
+  )
+  assert.deepEqual(
+    duplicateDeclaration({ id: 'lark', managedCreated: true, declaredRowIds: ['lark-preset'] }),
+    { kind: 'plugin', rowIds: ['lark-preset'] },
+  )
+  assert.equal(duplicateDeclaration({ id: 'mine', managedCreated: true, shipped: false }), undefined)
+})
+
+test('removal follows where the declaration lives', () => {
+  assert.equal(deleteModeOf({ managed: false }), 'disable')
+  assert.equal(deleteModeOf({ managed: true, overridden: true }), 'revert')
+  assert.equal(deleteModeOf({ managed: true, overridden: false }), 'delete')
+})
+
+console.log(`
+${passed} checks passed`)

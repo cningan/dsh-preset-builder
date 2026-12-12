@@ -20,18 +20,33 @@ window.__ModuleLoader__.load({
     const zh = {
       panel: '预设工坊',
       title: '预设工坊',
-      subtitle: '用已安装的包和行拼出自定义 Agent 预设；保存后与官方预设同一套声明。',
+      subtitle: '用已安装的包和行拼出 Agent 预设；保存后与系统内置预设同一套声明。',
       refresh: '刷新',
       loading: '读取中…',
       error: '读取失败',
       retry: '重试',
-      official: '官方预设',
+      official: '内置预设',
       officialTag: '官方',
+      builtinTag: '内置',
       thirdParty: '第三方',
       readonly: '只读',
-      custom: '自定义预设',
+      custom: '自建与插件预设',
       managed: '已托管',
-      foreign: '外部',
+      foreign: '插件声明',
+      pluginTag: '插件声明',
+      createdTag: '自建',
+      overriddenTag: '已覆盖',
+      overrideHint: '这个预设由其它层声明。在这里保存会写入一条覆盖行，只改本 profile，不改原插件。',
+      builtinEditableHint: '内置预设也可以直接编辑：保存会写入覆盖行，随时可以恢复默认。',
+      revert: '恢复默认',
+      revertConfirm: '恢复这个预设的默认声明？本 profile 的覆盖行会被删除。',
+      disablePreset: '禁用预设',
+      disableConfirm: '禁用这个预设？它会从模式选择器里消失，之后可以重新启用。',
+      enableHint: '这个预设已被禁用：Loader 行被关闭。启用后重新出现在模式选择器里。',
+      conflictId: '代号冲突',
+      conflictIdHint: '这个代号已被内置预设或别的插件声明占用，保存后激活会失败（Duplicate agent preset）。改一个代号即可。',
+      renameConflict: '改代号',
+      runtimeReadonly: '这个预设由运行时注册，没有 Loader 声明行，无法覆盖编辑；可以复制一份再改。',
       locked: '已锁定',
       lock: '锁定',
       unlock: '解锁',
@@ -40,7 +55,7 @@ window.__ModuleLoader__.load({
       adoptUnavailable: '无法接管：找不到它的声明行（可能是运行时注册的预设）。',
       lockedHint: '已锁定：预设工坊不会修改或删除它。解锁后可继续管理。',
       foreignHint: '这个预设由其它插件声明。接管后，它的组合在这里可编辑，声明也会写入本 profile。',
-      officialHint: '官方预设只读；可以复制一份再改。',
+      officialHint: '内置预设与自建预设同一套管理：保存会写入覆盖行，随时可以恢复默认。',
       emptyPresets: '还没有自定义预设。',
       blockMissingComment: '托管块缺少说明注释（# >>> dsh-preset-builder managed block …）。这不影响读写；补回后便于识别这个模块。',
       blockMissingCommentAuto: '这些行确实是工坊写的，可以补回注释。',
@@ -84,7 +99,7 @@ window.__ModuleLoader__.load({
       helpCollect: '可收录：Host 已启用 bundle 里静态禁用、留给预设挂载的行。',
       helpOfficialHost: '官方 Host 行：只读，展开可看。',
       helpSearch: '搜索包名、标题、简介或行 id。',
-      helpPresetKinds: '官方预设只读；其它预设都可管理，外部声明需要先接管。',
+      helpPresetKinds: '所有预设同一套管理：内置或插件声明的预设，保存时写入本 profile 的覆盖行；自建预设写入自己的插入行。',
       helpOrder: '数字越小越靠前；同序按 id。',
       helpId: '保存前可改：小写字母、数字、连字符；保存后固定。',
       helpFiltered: '当前预设已声明的行会从抽屉隐藏。',
@@ -211,7 +226,7 @@ window.__ModuleLoader__.load({
       simpleTitle: '简易配置',
       simpleIntro: '选一个预设，改名字、ID、描述与人设，保存即可。',
       simplePickBase: '基础预设',
-      simpleReadonly: '官方预设只读，会先复制一个自定义副本。',
+      simpleReadonly: '这个预设由运行时注册，没有 Loader 声明行可以覆盖；会先复制一个副本再改。',
       simpleCopyEdit: '复制并编辑',
       simpleName: '预设名称',
       simpleId: '预设 ID',
@@ -257,18 +272,33 @@ window.__ModuleLoader__.load({
     const en = {
       panel: 'Preset Workshop',
       title: 'Preset Workshop',
-      subtitle: 'Compose a custom Agent preset from installed packages and rows; saved as ordinary preset declarations.',
+      subtitle: 'Compose an Agent preset from installed packages and rows; saved as ordinary preset declarations, same as built-ins.',
       refresh: 'Refresh',
       loading: 'Loading…',
       error: 'Failed to load',
       retry: 'Retry',
-      official: 'Official presets',
+      official: 'Built-in presets',
       officialTag: 'official',
+      builtinTag: 'built-in',
       thirdParty: 'community',
       readonly: 'read-only',
       custom: 'Custom presets',
       managed: 'managed',
-      foreign: 'external',
+      foreign: 'plugin-declared',
+      pluginTag: 'plugin-declared',
+      createdTag: 'created',
+      overriddenTag: 'overridden',
+      overrideHint: 'Another layer declares this preset. Saving here writes an override row for this profile only; the original plugin is untouched.',
+      builtinEditableHint: 'Built-in presets are editable here too: saving writes an override row that can be reverted at any time.',
+      revert: 'Restore default',
+      revertConfirm: 'Restore this preset to its shipped declaration? The override row in this profile is removed.',
+      disablePreset: 'Disable preset',
+      disableConfirm: 'Disable this preset? It disappears from the mode picker and can be enabled again later.',
+      enableHint: 'This preset is disabled: its Loader row is turned off. Enabling it puts it back in the mode picker.',
+      conflictId: 'ID conflict',
+      conflictIdHint: 'A built-in preset or another plugin already declares this ID, so activation fails with "Duplicate agent preset". Rename it.',
+      renameConflict: 'Rename',
+      runtimeReadonly: 'A runtime-registered preset has no Loader declaration row to override; copy it to edit.',
       locked: 'locked',
       lock: 'Lock',
       unlock: 'Unlock',
@@ -277,7 +307,7 @@ window.__ModuleLoader__.load({
       adoptUnavailable: 'Cannot adopt: its declaration row was not found (it may be registered at runtime).',
       lockedHint: 'Locked: the workshop will not modify or delete it. Unlock to manage it again.',
       foreignHint: 'Another layer declares this preset. Adopt it to edit its composition; the declaration is then owned by this profile.',
-      officialHint: 'Official presets are read-only; copy one to edit.',
+      officialHint: 'Built-in presets are managed like any other: saving writes an override row that can be reverted.',
       emptyPresets: 'No custom preset yet.',
       blockMissingComment: 'The managed module lost its opening comment (# >>> dsh-preset-builder managed block …). This does not affect reads or writes; restoring it only makes the module easier to recognise.',
       blockMissingCommentAuto: 'These rows are provably the Workshop\'s, so the comment can be restored here.',
@@ -321,7 +351,7 @@ window.__ModuleLoader__.load({
       helpCollect: 'Collectable: rows statically disabled in an active Host bundle, left for presets to mount.',
       helpOfficialHost: 'Official Host rows are read-only; expand to inspect them.',
       helpSearch: 'Search package name, title, description or row id.',
-      helpPresetKinds: 'Official presets are read-only; all other presets are manageable, and external declarations must be adopted first.',
+      helpPresetKinds: 'One management model for every preset: a built-in or plugin-declared preset is saved as an override row in this profile; a created preset keeps its own insert row.',
       helpOrder: 'Lower numbers come first; ties sort by id.',
       helpId: 'Editable before the first save: lowercase letters, digits and hyphens; fixed after saving.',
       helpFiltered: 'Rows already declared by this preset are hidden from the drawer.',
@@ -448,7 +478,7 @@ window.__ModuleLoader__.load({
       simpleTitle: 'Simple setup',
       simpleIntro: 'Pick a preset, then adjust its name, ID, description and persona before saving.',
       simplePickBase: 'Base preset',
-      simpleReadonly: 'Official presets are read-only; a custom copy is created first.',
+      simpleReadonly: 'This runtime-registered preset has no Loader declaration row to override; a copy is created first.',
       simpleCopyEdit: 'Copy and edit',
       simpleName: 'Preset name',
       simpleId: 'Preset ID',
@@ -774,8 +804,32 @@ window.__ModuleLoader__.load({
       return found
     }
 
-    function presetChoiceLabel(choice, nameCounts) {
-      const name = String(choice.name || choice.id)
+    /**
+     * Display names of the presets DSH ships. A shipped declaration publishes no
+     * `name` (that is what keeps it in the built-in group with the host's own
+     * localized copy), so the workshop carries the same five names as a
+     * fallback; an id it does not know falls back to the id itself.
+     */
+    const BUILTIN_PRESET_NAMES = {
+      standard: { zh: '标准模式', en: 'Standard mode' },
+      chat: { zh: '聊天模式', en: 'Chat mode' },
+      ptc: { zh: 'PTC 模式', en: 'PTC mode' },
+      minimal: { zh: '极简模式', en: 'Minimal mode' },
+      cordis: { zh: '创造模式', en: 'Creator mode' },
+    }
+
+    /** Name to show for a preset: its own name, a built-in's localized name, or the id. */
+    function presetLabel(preset, resolveText) {
+      if (typeof preset.name === 'string' && preset.name.length > 0) return preset.name
+      if (preset.kind === 'builtin' && typeof resolveText === 'function') {
+        const localized = resolveText(BUILTIN_PRESET_NAMES[preset.id])
+        if (typeof localized === 'string' && localized.length > 0) return localized
+      }
+      return preset.id
+    }
+
+    function presetChoiceLabel(choice, nameCounts, resolveText) {
+      const name = String(presetLabel(choice, resolveText))
       return (nameCounts.get(name) ?? 0) > 1 ? name + ' · ' + choice.id : name
     }
 
@@ -1403,6 +1457,26 @@ window.__ModuleLoader__.load({
         description: preset.description,
         order: typeof preset.order === 'number' ? preset.order : undefined,
         plugins: preset.plugins,
+        // A draft that edits a declaration another layer makes turns into an
+        // override row on save; a created preset keeps its own insert row.
+        ...(preset.kind !== 'created' && typeof preset.rowId === 'string' && preset.rowId.length > 0
+          ? { overrideRowId: preset.rowId }
+          : {}),
+      }
+    }
+
+    /** A working copy of one Host preset row, as the draft column holds it. */
+    function draftEntryOf(preset) {
+      return {
+        id: preset.id,
+        name: preset.name ?? '',
+        description: preset.description ?? '',
+        order: preset.order,
+        plugins: Array.isArray(preset.plugins) ? clone(preset.plugins) : [],
+        locked: preset.locked === true,
+        kind: preset.kind,
+        rowId: preset.rowId,
+        overridden: preset.overridden === true,
       }
     }
 
@@ -1459,40 +1533,50 @@ window.__ModuleLoader__.load({
 
     function PresetColumn({ api }) {
       const { t, draft } = api
-      const foreign = api.foreignPresets ?? []
-      const official = api.officialPresets ?? []
+      const builtin = api.builtinPresets ?? []
+      const others = api.otherPresets ?? []
       const stateById = new Map((api.state?.presets ?? []).map((preset) => [preset.id, preset]))
-      const customItems = mergeCustomRows(draft, foreign)
+      const customItems = mergeCustomRows(draft, others)
+      const badgesFor = (preset, meta) => {
+        const list = []
+        if (preset.kind === 'plugin') list.push(h('span', { key: 'p', style: styles.badge }, t('pluginTag')))
+        if (meta?.overridden === true) list.push(h('span', { key: 'ov', style: styles.badge }, t('overriddenTag')))
+        if (meta?.disabled === true) list.push(h('span', { key: 'dis', style: styles.badgeWarn }, t('disablePreset')))
+        if (preset.locked === true || meta?.locked === true) list.push(h('span', { key: 'l', style: styles.badgeWarn }, t('locked')))
+        if (meta?.conflict !== undefined) list.push(h('span', { key: 'c', style: styles.badgeWarn }, t('conflictId')))
+        if (meta?.broken !== undefined && meta?.disabled !== true) list.push(h('span', { key: 'b', style: styles.badgeWarn }, t('broken')))
+        return list
+      }
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12, padding: '10px 0 12px' } },
         h('div', { className: 'ps-sticky', style: { position: 'sticky', top: 0, zIndex: 5, paddingBottom: 6, background: 'var(--dsw-alias-bg-base, Canvas)' } },
           h('button', { type: 'button', className: 'ps-new', style: { ...styles.buttonPrimary, width: '100%', padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }, onClick: () => api.setMenuOpen(!api.menuOpen) },
             h(Icon, { name: 'plus', size: 14, style: { opacity: 0.9 } }), t('newPreset')),
           api.menuOpen ? h('div', { style: styles.menu },
             h('button', { type: 'button', style: styles.menuItem, onClick: () => api.createBlank() }, t('blank')),
-            official.length > 0 ? h('div', { style: { ...styles.sectionTitle, marginTop: 4 } }, t('copyOfficial')) : null,
-            official.map((preset) => h('button', {
+            builtin.length > 0 ? h('div', { style: { ...styles.sectionTitle, marginTop: 4 } }, t('copyOfficial')) : null,
+            builtin.map((preset) => h('button', {
               key: 'o-' + preset.id, type: 'button', style: styles.menuItem,
               onClick: () => api.copyPreset(preset),
-            }, preset.name || preset.id)),
-            (draft.length + foreign.length) > 0 ? h('div', { style: { ...styles.sectionTitle, marginTop: 4 } }, t('copyCustom')) : null,
+            }, presetLabel(preset, api.resolveText))),
+            (draft.length + others.length) > 0 ? h('div', { style: { ...styles.sectionTitle, marginTop: 4 } }, t('copyCustom')) : null,
             draft.map((preset) => h('button', {
               key: 'd-' + preset.id, type: 'button', style: styles.menuItem,
               onClick: () => api.copyPreset(preset),
-            }, preset.name || preset.id)),
-            foreign.map((preset) => h('button', {
+            }, presetLabel(preset, api.resolveText))),
+            others.map((preset) => h('button', {
               key: 'f-' + preset.id, type: 'button', style: styles.menuItem,
               onClick: () => api.copyPreset(preset),
-            }, preset.name || preset.id))
+            }, presetLabel(preset, api.resolveText)))
           ) : null),
-        official.length > 0
+        builtin.length > 0
           ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
               h('div', { style: styles.sectionHead },
-                h('span', { style: styles.sectionTitle }, t('official') + ' · ' + official.length),
+                h('span', { style: styles.sectionTitle }, t('official') + ' · ' + builtin.length),
                 h(Help, { api, title: t('official'), text: t('officialHint') })),
-              official.map((preset) => h(PresetItem, {
+              builtin.map((preset) => h(PresetItem, {
                 key: preset.id, api, preset,
-                name: preset.name || preset.id,
-                badges: [h('span', { key: 'ro', style: styles.badge }, t('readonly'))],
+                name: presetLabel(preset, api.resolveText),
+                badges: badgesFor(preset, stateById.get(preset.id)),
               })))
           : null,
         h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
@@ -1502,14 +1586,10 @@ window.__ModuleLoader__.load({
           customItems.length === 0 ? h('div', { style: styles.empty }, t('emptyPresets')) : null,
           customItems.map((preset) => {
             const meta = stateById.get(preset.id)
-            const locked = preset.locked === true || meta?.locked === true
             return h(PresetItem, {
               key: preset.id, api, preset,
-              name: preset.name || preset.id,
-              badges: [
-                locked ? h('span', { key: 'l', style: styles.badgeWarn }, t('locked')) : null,
-                meta?.broken ? h('span', { key: 'b', style: styles.badgeWarn }, t('broken')) : null,
-              ].filter(Boolean),
+              name: presetLabel(preset, api.resolveText),
+              badges: badgesFor(preset, meta),
             })
           })))
     }
@@ -1799,10 +1879,10 @@ window.__ModuleLoader__.load({
       const [text, setText] = React.useState('')
       const [error, setError] = React.useState('')
       const [copied, setCopied] = React.useState(false)
-      const managed = preset.kind === 'managed'
       const saved = (api.state?.presets ?? []).find((item) => item.id === preset.id)
-      const persisted = saved !== undefined && saved.kind === 'managed'
-      const rowId = typeof saved?.rowId === 'string' ? saved.rowId : undefined
+      const managed = Array.isArray(preset.plugins) && preset.editable !== false
+      const persisted = saved !== undefined
+      const rowId = typeof saved?.rowId === 'string' ? saved.rowId : (typeof preset.rowId === 'string' ? preset.rowId : undefined)
       const normalized = (value) => JSON.stringify({
         name: value?.name ?? '',
         description: value?.description ?? '',
@@ -2112,10 +2192,30 @@ window.__ModuleLoader__.load({
       const t = api.t
       const preset = api.selected
       if (preset === null) return h('div', { style: styles.empty }, t('emptyComposition'))
-      const official = preset.kind === 'official'
-      const managed = preset.kind === 'managed'
+      const kind = preset.kind ?? 'created'
       const locked = preset.locked === true
-      const editable = managed && !locked
+      const disabled = preset.disabled === true
+      const runtimeOnly = preset.editable === false
+      const editable = !locked && !disabled && !runtimeOnly
+      const overridden = preset.overridden === true
+      const action = disabled
+        ? { label: t('enable'), run: () => api.enablePreset(preset.id) }
+        : overridden
+          ? { label: t('revert'), run: () => api.deletePreset(preset.id, 'revert') }
+          : kind === 'created'
+            ? { label: t('deletePreset'), run: () => api.deletePreset(preset.id, 'delete') }
+            : { label: t('disablePreset'), run: () => api.deletePreset(preset.id, 'disable') }
+      const sourceHint = preset.disabled === true
+        ? t('enableHint')
+        : runtimeOnly
+          ? t('runtimeReadonly')
+          : locked
+            ? t('lockedHint')
+            : kind === 'builtin'
+              ? t('builtinEditableHint')
+              : kind === 'plugin'
+                ? t('overrideHint')
+                : null
       const inactive = api.inactiveUsage(preset)
       const inactiveBundles = [...new Set(inactive.map((item) => item.bundle).filter((name) => name.length > 0))]
       const conflicts = api.conflictUsage(preset)
@@ -2124,15 +2224,17 @@ window.__ModuleLoader__.load({
           h('div', { style: { display: 'flex', gap: 8, alignItems: 'flex-start', flexWrap: 'wrap' } },
             h('div', { style: { flex: '1 1 240px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 } },
               editable
-                ? h('input', { style: { ...styles.input, fontSize: 14, fontWeight: 650, padding: '6px 9px' }, value: preset.name ?? '', placeholder: t('name'), onChange: (event) => api.updatePreset(preset.id, { name: event.target.value }) })
-                : h('strong', { style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 15 } }, preset.name || preset.id),
+                ? h('input', { style: { ...styles.input, fontSize: 14, fontWeight: 650, padding: '6px 9px' }, value: preset.name ?? '', placeholder: kind === 'builtin' ? presetLabel(preset, api.resolveText) : t('name'), onChange: (event) => api.updatePreset(preset.id, { name: event.target.value }) })
+                : h('strong', { style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 15 } }, presetLabel(preset, api.resolveText)),
               h('div', { style: styles.badgeRow },
                 api.canRenamePreset(preset.id)
                   ? h(PresetIdField, { api, preset })
                   : h('code', { style: styles.code }, preset.id),
-                official ? h('span', { style: styles.badge }, t('officialTag')) : null,
-                !official && !managed && !locked ? h('span', { style: styles.badge }, t('foreign')) : null,
+                h('span', { style: styles.badge }, kind === 'builtin' ? t('builtinTag') : kind === 'plugin' ? t('pluginTag') : t('createdTag')),
+                overridden ? h('span', { style: styles.badge }, t('overriddenTag')) : null,
+                disabled ? h('span', { style: styles.badgeWarn }, t('disablePreset')) : null,
                 locked ? h('span', { style: styles.badgeWarn }, t('locked')) : null,
+                preset.conflict !== undefined ? h('span', { style: styles.badgeWarn }, t('conflictId')) : null,
                 preset.broken ? h('span', { style: styles.badgeWarn }, t('broken')) : null)),
             h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginLeft: 'auto' } },
               editable
@@ -2141,20 +2243,28 @@ window.__ModuleLoader__.load({
                     h('input', { style: { ...styles.input, width: 60, flex: '0 0 60px', padding: '4px 6px' }, type: 'number', value: preset.order ?? '', placeholder: t('order'), onChange: (event) => api.updatePreset(preset.id, { order: event.target.value === '' ? undefined : Number(event.target.value) }) }),
                     h(Help, { api, title: t('order'), text: t('helpOrder') }))
                 : preset.order !== undefined ? h('span', { style: styles.badge }, 'order ' + preset.order) : null,
-              !official && locked ? h('button', { type: 'button', style: styles.button, onClick: () => api.setLocked(preset.id, false) }, t('unlock')) : null,
-              !official && !locked ? h('button', { type: 'button', style: styles.button, onClick: () => api.setLocked(preset.id, true) }, t('lock')) : null,
-              !official && !locked ? h('button', { type: 'button', style: styles.button, onClick: () => api.deletePreset(preset.id) }, t('deletePreset')) : null,
-              !official && !managed && !locked && preset.canAdopt ? h('button', { type: 'button', style: styles.buttonPrimary, onClick: () => api.adoptPreset(preset.id) }, t('adopt')) : null)),
+              locked ? h('button', { type: 'button', style: styles.button, onClick: () => api.setLocked(preset.id, false) }, t('unlock')) : null,
+              !locked && !runtimeOnly ? h('button', { type: 'button', style: styles.button, onClick: () => api.setLocked(preset.id, true) }, t('lock')) : null,
+              !locked && !runtimeOnly ? h('button', { type: 'button', style: styles.button, onClick: () => action.run() }, action.label) : null)),
           editable
             ? h('textarea', { style: { ...styles.input, minHeight: 38, resize: 'vertical', opacity: 0.9 }, value: preset.description ?? '', placeholder: t('description'), onChange: (event) => api.updatePreset(preset.id, { description: event.target.value }) })
             : h('div', { style: { ...styles.muted, display: 'flex', alignItems: 'center', gap: 5 } },
-                official ? t('officialHint') : locked ? t('lockedHint') : t('foreignHint'),
-                h(Help, { api, title: official ? t('official') : locked ? t('locked') : t('foreign'), text: official ? t('officialHint') : locked ? t('lockedHint') : t('foreignHint') })),
+                sourceHint ?? t('lockedHint'),
+                h(Help, { api, title: t('helpPresetKinds'), text: sourceHint ?? t('lockedHint') })),
           !editable && typeof preset.description === 'string' && preset.description.length > 0
             ? h('div', { style: styles.muted }, preset.description)
             : null,
-          !official && !managed && !locked && !preset.canAdopt
-            ? h('div', { style: styles.muted }, t('adoptUnavailable'))
+          editable && sourceHint !== null
+            ? h('div', { style: { ...styles.muted, fontSize: 11, display: 'flex', alignItems: 'center', gap: 5 } },
+                sourceHint,
+                h(Help, { api, title: t('helpPresetKinds'), text: sourceHint }))
+            : null,
+          preset.conflict !== undefined
+            ? h('div', { style: styles.errorWarnBox },
+                h('div', { style: { flex: '1 1 auto', display: 'flex', flexDirection: 'column', gap: 3 } },
+                  h('div', { style: { fontWeight: 650 } }, t('conflictId') + ': ' + t('conflictIdHint')),
+                  h('div', { style: { fontSize: 11, opacity: 0.8 } }, (preset.conflict.rowIds ?? []).join(', '))),
+                h('button', { type: 'button', style: { ...styles.button, flex: '0 0 auto' }, onClick: () => api.renameForConflict(preset.id) }, t('renameConflict')))
             : null),
         editable ? h(SaveBar, { api }) : null,
         conflicts.length > 0
@@ -2186,12 +2296,12 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', 'data-active': api.tab === 'compose', onClick: () => api.setTab('compose') }, t('composition')),
             h('button', { type: 'button', 'data-active': api.tab === 'yaml', onClick: () => api.setTab('yaml') }, t('yaml'))),
           h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
-            api.tab === 'compose' && managed
+            api.tab === 'compose' && Array.isArray(preset.plugins)
               ? h('div', { className: 'ps-seg' },
                   h('button', { type: 'button', 'data-active': api.view === 'structure', onClick: () => api.setView('structure') }, t('viewStructure')),
                   h('button', { type: 'button', 'data-active': api.view === 'package', onClick: () => api.setView('package') }, t('viewPackage')))
               : null,
-            api.tab === 'compose' && managed && !locked ? h('span', { style: { ...styles.muted, fontSize: 11 } }, api.selectedGroupId === null ? t('targetRoot') : t('targetGroup', { id: api.selectedGroupId })) : null,
+            api.tab === 'compose' && editable ? h('span', { style: { ...styles.muted, fontSize: 11 } }, api.selectedGroupId === null ? t('targetRoot') : t('targetGroup', { id: api.selectedGroupId })) : null,
             api.tab === 'compose' && editable
               ? h('button', { type: 'button', style: { ...styles.button, display: 'inline-flex', alignItems: 'center', gap: 4 }, onClick: () => api.setAddRowOpen(!api.addRowOpen) },
                   h(Icon, { name: 'plus', size: 12 }), t('addRow'))
@@ -2202,14 +2312,12 @@ window.__ModuleLoader__.load({
         editable && api.tab === 'compose' && api.addRowOpen ? h(AddRowView, { api, preset }) : null,
         api.tab === 'yaml'
           ? h(YAMLView, { api, preset })
-          : !managed
-            ? h('div', { style: styles.empty }, official ? t('officialHint') : locked ? t('lockedHint') : t('foreignHint'))
-            : preset.plugins.length === 0
-              ? h('div', { style: styles.empty }, t('noRows'))
-              : api.view === 'structure'
-                ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 5 } },
-                    preset.plugins.map((row) => h(RowView, { key: row.id, api, preset, row, depth: 0, readOnly: locked })))
-                : h(PackageView, { api, preset }),
+          : !Array.isArray(preset.plugins) || preset.plugins.length === 0
+            ? h('div', { style: styles.empty }, t('noRows'))
+            : api.view === 'structure'
+              ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 5 } },
+                  preset.plugins.map((row) => h(RowView, { key: row.id, api, preset, row, depth: 0, readOnly: !editable })))
+              : h(PackageView, { api, preset }),
         editable && api.warnings.length > 0
           ? h('div', { style: styles.card },
               h('div', { style: styles.sectionTitle }, t('warnings') + ' · ' + api.warnings.length),
@@ -2221,7 +2329,7 @@ window.__ModuleLoader__.load({
       const t = api.t
       const remembered = React.useMemo(() => readMemory(), [])
       const rememberedSimple = memoryObject(remembered.simple)
-      const initialManaged = api.selected?.kind === 'managed'
+      const initialManaged = api.selected !== null && api.selected !== undefined
         ? api.selected.id
         : (api.draft.find((preset) => preset.locked !== true)?.id ?? null)
       const [workingId, setWorkingId] = React.useState(() => memoryText(rememberedSimple.workingId) ?? initialManaged)
@@ -2232,13 +2340,20 @@ window.__ModuleLoader__.load({
       const [idError, setIdError] = React.useState(null)
 
       React.useEffect(() => {
-        if (workingId !== null && api.localPreset(workingId) === null) setWorkingId(null)
+        if (workingId === null) return
+        const exists = api.localPreset(workingId) !== null || (api.state?.presets ?? []).some((preset) => preset.id === workingId)
+        if (!exists) setWorkingId(null)
       }, [workingId, api.draft])
 
-      const working = workingId === null ? null : api.localPreset(workingId)
+      // Any preset can be edited here; a built-in or plugin-declared one turns
+      // into an override row on save, exactly like a created one.
+      const working = workingId === null
+        ? null
+        : (api.localPreset(workingId) ?? (api.state?.presets ?? []).find((preset) => preset.id === workingId) ?? null)
       const base = baseId === null ? null : (api.localPreset(baseId) ?? (api.state?.presets ?? []).find((preset) => preset.id === baseId) ?? null)
       const persona = working === null ? null : findPersonaRow(working.plugins)
       const locked = working?.locked === true
+      const editable = working !== null && !locked && working.editable !== false && working.disabled !== true
       const canEditId = working !== null && !locked && api.canRenamePreset(working.id)
       const idPending = canEditId && idText.trim() !== '' && idText.trim() !== working.id
 
@@ -2262,7 +2377,8 @@ window.__ModuleLoader__.load({
       const pick = (id) => {
         setNotice(null)
         setBaseId(id)
-        setWorkingId(api.localPreset(id) !== null ? id : null)
+        const exists = api.localPreset(id) !== null || (api.state?.presets ?? []).some((preset) => preset.id === id)
+        setWorkingId(exists ? id : null)
       }
       const copyAndEdit = async () => {
         if (base === null) return
@@ -2329,12 +2445,12 @@ window.__ModuleLoader__.load({
       const options = api.presetChoices
       const nameCounts = new Map()
       for (const choice of options) {
-        const name = String(choice.name || choice.id)
+        const name = String(presetLabel(choice, null))
         nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1)
       }
       const optionGroups = [
-        { label: t('official'), items: options.filter((choice) => choice.kind === 'official') },
-        { label: t('custom'), items: options.filter((choice) => choice.kind !== 'official') },
+        { label: t('official'), items: options.filter((choice) => choice.kind === 'builtin') },
+        { label: t('custom'), items: options.filter((choice) => choice.kind !== 'builtin') },
       ]
       const baseSelect = h('select', {
         style: { ...styles.input, fontSize: 12.5, padding: '6px 8px' },
@@ -2342,7 +2458,7 @@ window.__ModuleLoader__.load({
         'aria-label': t('simplePickBase'),
         onChange: (event) => pick(event.target.value),
       }, optionGroups.map((group) => group.items.length === 0 ? null : h('optgroup', { key: group.label, label: group.label },
-        group.items.map((choice) => h('option', { key: choice.id, value: choice.id }, presetChoiceLabel(choice, nameCounts))))))
+        group.items.map((choice) => h('option', { key: choice.id, value: choice.id }, presetChoiceLabel(choice, nameCounts, api.resolveText))))))
 
       return h('div', { className: 'ps-simple' },
         h('div', null,
@@ -2351,12 +2467,12 @@ window.__ModuleLoader__.load({
         h('div', { style: styles.card },
           h('div', { style: styles.sectionTitle }, t('simplePickBase')),
           baseSelect,
-          working === null && base !== null && api.localPreset(base.id) === null
+          working === null && base !== null && base.editable === false
             ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 } },
                 h('span', { style: { ...styles.muted, fontSize: 11.5 } }, t('simpleReadonly')),
                 h('button', { type: 'button', style: styles.buttonPrimary, disabled: copying, onClick: () => void copyAndEdit() }, copying ? t('loading') : t('simpleCopyEdit')))
             : null,
-          working === null && base !== null && api.localPreset(base.id) !== null && base.locked === true
+          working === null && base !== null && base.editable !== false && base.locked === true
             ? h('div', { style: { ...styles.muted, fontSize: 11.5, marginTop: 4 } }, t('simpleLocked'))
             : null,
           working !== null
@@ -2374,7 +2490,7 @@ window.__ModuleLoader__.load({
                     id: 'ps-simple-name',
                     style: { ...styles.input, fontSize: 14, fontWeight: 600, padding: '7px 9px' },
                     value: String(working.name ?? ''),
-                    disabled: locked,
+                    disabled: !editable,
                     onChange: (event) => api.updatePreset(working.id, { name: event.target.value }),
                   })),
                 h('div', { className: 'ps-simple-block' },
@@ -2403,7 +2519,7 @@ window.__ModuleLoader__.load({
                     style: { ...styles.input, fontSize: 12.5, padding: '6px 9px' },
                     value: String(working.description ?? ''),
                     placeholder: t('simpleDescriptionPlaceholder'),
-                    disabled: locked,
+                    disabled: !editable,
                     onChange: (event) => api.updatePreset(working.id, { description: event.target.value }),
                   }))),
               h('div', { style: styles.card },
@@ -2418,11 +2534,14 @@ window.__ModuleLoader__.load({
                       style: { ...styles.textarea, resize: 'vertical' },
                       value: String(persona.config?.prefix ?? ''),
                       placeholder: t('simplePersonaPlaceholder'),
-                      disabled: locked,
+                      disabled: !editable,
                       onChange: (event) => api.setPersona(working.id, event.target.value),
                     }),
                 h('div', { style: { ...styles.muted, fontSize: 11 } }, t('simplePersonaHint'))),
               locked ? h('div', { style: styles.badgeWarn }, t('simpleLocked')) : null,
+              !locked && working.kind !== 'created' && editable
+                ? h('div', { style: { ...styles.muted, fontSize: 11 } }, working.kind === 'builtin' ? t('builtinEditableHint') : t('overrideHint'))
+                : null,
               h('div', { style: styles.saveBar },
                 h('span', { style: { ...styles.dot, background: api.dirty ? 'var(--ps-warn)' : 'var(--ps-ok)' } }),
                 h('span', { style: api.dirty ? styles.badgeWarn : styles.badge }, api.dirty ? t('unsaved') : t('saved')),
@@ -2638,12 +2757,12 @@ window.__ModuleLoader__.load({
       const leftStats = left.status === 'ready' ? presetStatsOf(left.rows) : null
       const rightStats = right.status === 'ready' ? presetStatsOf(right.rows) : null
       const optionGroups = [
-        { label: t('official'), items: choices.filter((choice) => choice.kind === 'official') },
-        { label: t('custom'), items: choices.filter((choice) => choice.kind !== 'official') },
+        { label: t('official'), items: choices.filter((choice) => choice.kind === 'builtin') },
+        { label: t('custom'), items: choices.filter((choice) => choice.kind !== 'builtin') },
       ]
       const nameCounts = new Map()
       for (const choice of choices) {
-        const name = String(choice.name || choice.id)
+        const name = String(presetLabel(choice, null))
         nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1)
       }
       const picker = (value, setValue, label) => h('select', {
@@ -2653,7 +2772,7 @@ window.__ModuleLoader__.load({
         'aria-label': label,
         onChange: (event) => setValue(event.target.value),
       }, optionGroups.map((group) => group.items.length === 0 ? null : h('optgroup', { key: group.label, label: group.label },
-        group.items.map((choice) => h('option', { key: choice.id, value: choice.id }, presetChoiceLabel(choice, nameCounts))))))
+        group.items.map((choice) => h('option', { key: choice.id, value: choice.id }, presetChoiceLabel(choice, nameCounts, api.resolveText))))))
       const headerCell = (side, id, source, stats, setter) => h('div', { className: 'ps-cmp-headcell' },
         h('span', { className: 'ps-cmp-kicker' }, side === 'left' ? t('comparePickA') : t('comparePickB')),
         picker(id, setter, side === 'left' ? t('comparePickA') : t('comparePickB')),
@@ -2726,7 +2845,7 @@ window.__ModuleLoader__.load({
         const rememberedId = memoryText(remembered.selectedId)
         if (rememberedId !== null) return rememberedId
         const presets = warm === null ? [] : (warm.body.presets ?? [])
-        return presets.find((preset) => preset.kind !== 'official')?.id ?? presets[0]?.id ?? null
+        return presets.find((preset) => preset.kind !== 'builtin')?.id ?? presets[0]?.id ?? null
       })
       const [view, setView] = React.useState(() => memoryOneOf(remembered.view, MEMORY_VIEWS, 'structure'))
       const [tab, setTab] = React.useState(() => memoryOneOf(remembered.tab, MEMORY_TABS, 'compose'))
@@ -2766,15 +2885,8 @@ window.__ModuleLoader__.load({
         try {
           const body = await requestJson('/state')
           const managed = (body.presets ?? [])
-            .filter((preset) => preset.kind === 'managed')
-            .map((preset) => ({
-              id: preset.id,
-              name: preset.name ?? '',
-              description: preset.description ?? '',
-              order: preset.order,
-              plugins: Array.isArray(preset.plugins) ? preset.plugins : [],
-              locked: preset.locked === true,
-            }))
+            .filter((preset) => preset.managed === true || preset.pending === true)
+            .map(draftEntryOf)
           setState(body)
           if (resetDraft) {
             setDraft(managed)
@@ -2793,7 +2905,7 @@ window.__ModuleLoader__.load({
           setSelectedId((current) => (body.presets ?? []).some((preset) => preset.id === current)
             || draftRef.current.some((preset) => preset.id === current)
             ? current
-            : ((body.presets ?? []).find((preset) => preset.kind !== 'official')?.id ?? (body.presets ?? [])[0]?.id ?? null))
+            : ((body.presets ?? []).find((preset) => preset.kind !== 'builtin')?.id ?? (body.presets ?? [])[0]?.id ?? null))
           setStatus({ phase: 'ready', message: '' })
         } catch (cause) {
           setStatus({ phase: 'error', message: String(cause && cause.message ? cause.message : cause) })
@@ -2818,7 +2930,18 @@ window.__ModuleLoader__.load({
         const own = draft.find((preset) => preset.id === selectedId)
         if (own !== undefined) {
           const meta = (state?.presets ?? []).find((preset) => preset.id === own.id)
-          return { ...own, kind: 'managed', locked: own.locked === true || meta?.locked === true, broken: meta?.broken }
+          return {
+            ...own,
+            kind: meta?.kind ?? own.kind ?? 'created',
+            managed: true,
+            editable: meta?.editable !== false,
+            rowId: own.rowId ?? meta?.rowId,
+            overridden: own.overridden === true || meta?.overridden === true,
+            disabled: meta?.disabled === true,
+            conflict: meta?.conflict,
+            locked: own.locked === true || meta?.locked === true,
+            broken: meta?.broken,
+          }
         }
         const meta = (state?.presets ?? []).find((preset) => preset.id === selectedId)
         return meta ?? null
@@ -2832,10 +2955,21 @@ window.__ModuleLoader__.load({
         if (found === undefined || !isGroup(found.row)) setSelectedGroupId(null)
       }, [selected, selectedGroupId])
 
-      const officialPresets = React.useMemo(() => (state?.presets ?? []).filter((preset) => preset.kind === 'official'), [state])
-      const foreignPresets = React.useMemo(() => (state?.presets ?? []).filter((preset) => preset.kind === 'foreign'), [state])
+      const builtinPresets = React.useMemo(() => (state?.presets ?? []).filter((preset) => preset.kind === 'builtin'), [state])
+      const otherPresets = React.useMemo(() => (state?.presets ?? []).filter((preset) => preset.kind !== 'builtin'), [state])
 
-      const updatePreset = (id, patch) => setDraft((prev) => prev.map((preset) => preset.id === id ? { ...preset, ...patch } : preset))
+      /**
+       * Seed a draft entry from the Host row before the first edit, so a preset
+       * another layer declares is edited exactly like a created one: the save
+       * turns the draft into an override row, with no separate "adopt" step.
+       */
+      const seed = (prev, id) => {
+        if (prev.some((preset) => preset.id === id)) return prev
+        const meta = (state?.presets ?? []).find((preset) => preset.id === id)
+        if (meta === undefined || meta.editable === false) return prev
+        return [...prev, draftEntryOf(meta)]
+      }
+      const updatePreset = (id, patch) => setDraft((prev) => seed(prev, id).map((preset) => preset.id === id ? { ...preset, ...patch } : preset))
 
       const savedById = React.useMemo(() => new Map(saved.map((preset) => [preset.id, preset])), [saved])
       // Only the draft entry itself can be dirty: any other row carrying the same
@@ -2855,7 +2989,7 @@ window.__ModuleLoader__.load({
           choices.push({ id: preset.id, name: preset.name ?? '', kind: preset.kind })
         }
         for (const preset of draft) {
-          if (!seen.has(preset.id)) choices.push({ id: preset.id, name: preset.name ?? '', kind: 'managed' })
+          if (!seen.has(preset.id)) choices.push({ id: preset.id, name: preset.name ?? '', kind: preset.kind ?? 'created' })
         }
         return choices
       }, [state, draft])
@@ -2871,7 +3005,13 @@ window.__ModuleLoader__.load({
         pending.catch(() => { compareCache.current.delete(key) })
         return pending
       }
-      const canRenamePreset = (id) => !saved.some((preset) => preset.id === id) && draft.some((preset) => preset.id === id)
+      // An id may be changed before it is first saved, or when it collides with
+      // a declaration another layer makes (the repair path for a DSH upgrade
+      // that shipped a preset the user already used that id for).
+      const canRenamePreset = (id) => {
+        const meta = (state?.presets ?? []).find((preset) => preset.id === id)
+        return meta?.conflict !== undefined || (!saved.some((preset) => preset.id === id) && draft.some((preset) => preset.id === id))
+      }
       const renamePreset = (oldId, rawId) => {
         const next = String(rawId ?? '').trim()
         if (next === oldId) return undefined
@@ -2883,8 +3023,15 @@ window.__ModuleLoader__.load({
         if (selectedId === oldId) setSelectedId(next)
         return undefined
       }
+      /** Rename a conflicting preset from a prompt, then let the user save. */
+      const renameForConflict = (id) => {
+        const next = window.prompt(t('presetId'), id + '-custom')
+        if (next === null) return
+        const problem = renamePreset(id, next)
+        if (problem !== undefined) setNotice(problem)
+      }
 
-      const mutatePlugins = (id, mutate) => setDraft((prev) => prev.map((preset) => {
+      const mutatePlugins = (id, mutate) => setDraft((prev) => seed(prev, id).map((preset) => {
         if (preset.id !== id) return preset
         const plugins = clone(preset.plugins)
         mutate(plugins)
@@ -2973,16 +3120,43 @@ window.__ModuleLoader__.load({
 
       const guardDirty = () => !dirty || window.confirm(t('discardThenDelete'))
 
-      const deletePreset = async (id) => {
-        if (!window.confirm(t('deleteConfirm'))) return
+      /**
+       * Remove a preset from the roster. The mode follows where the declaration
+       * lives: a created preset is deleted, an override is reverted to the
+       * declaration it shadows, and a declaration another layer owns is
+       * disabled with a tombstone (reversible with enablePreset).
+       */
+      const deletePreset = async (id, requestedMode) => {
+        const meta = (state?.presets ?? []).find((preset) => preset.id === id)
+        const own = draft.find((preset) => preset.id === id)
+        const mode = requestedMode ?? (own?.overridden === true || meta?.overridden === true
+          ? 'revert'
+          : own !== undefined ? 'delete' : 'disable')
+        const question = mode === 'revert' ? t('revertConfirm') : mode === 'disable' ? t('disableConfirm') : t('deleteConfirm')
+        if (!window.confirm(question)) return
         if (!guardDirty()) return
         try {
           const body = await requestJson('/presets/delete', {
             method: 'POST',
-            body: JSON.stringify({ id, revision: baseRevision }),
+            body: JSON.stringify({ id, mode, revision: baseRevision }),
           })
           if (body.needsRestart) setNotice(t('needsRestart'))
           else setNotice(null)
+          await load()
+        } catch (cause) {
+          setNotice(String(cause && cause.message ? cause.message : cause))
+        }
+      }
+
+      /** Turn a tombstoned declaration back on. */
+      const enablePreset = async (id) => {
+        if (!guardDirty()) return
+        try {
+          await requestJson('/presets/enable', {
+            method: 'POST',
+            body: JSON.stringify({ id, revision: baseRevision }),
+          })
+          setNotice(null)
           await load()
         } catch (cause) {
           setNotice(String(cause && cause.message ? cause.message : cause))
@@ -2999,22 +3173,6 @@ window.__ModuleLoader__.load({
           })
           if (body.needsRestart) setNotice(t('needsRestart'))
           else setNotice(t('blockBrokenDone'))
-          await load()
-        } catch (cause) {
-          setNotice(String(cause && cause.message ? cause.message : cause))
-        }
-      }
-
-      const adoptPreset = async (id) => {
-        if (!window.confirm(t('adoptConfirm'))) return
-        if (!guardDirty()) return
-        try {
-          await requestJson('/presets/adopt', {
-            method: 'POST',
-            body: JSON.stringify({ id, revision: baseRevision }),
-          })
-          setSelectedId(id)
-          setNotice(null)
           await load()
         } catch (cause) {
           setNotice(String(cause && cause.message ? cause.message : cause))
@@ -3134,7 +3292,7 @@ window.__ModuleLoader__.load({
 
       const collectPackage = (pkg, onlyRows) => {
         const target = selected
-        if (target === null || target.kind !== 'managed' || target.locked === true) {
+        if (target === null || target.editable === false || target.disabled === true || target.locked === true) {
           setNotice(t('noEditablePreset'))
           return
         }
@@ -3171,7 +3329,7 @@ window.__ModuleLoader__.load({
 
       const addRow = (presetId, { name, id, config }) => {
         const target = selected
-        if (target === null || target.kind !== 'managed' || target.locked === true) {
+        if (target === null || target.editable === false || target.disabled === true || target.locked === true) {
           setNotice(t('noEditablePreset'))
           return
         }
@@ -3265,15 +3423,15 @@ window.__ModuleLoader__.load({
         inactiveModules, inactiveUsage, activeRowIds, conflictUsage,
         view, tab, menuOpen, collapsed, configEditorId, isolateEditorId, selectedGroupId, warnings, baseRevision,
         loadRowReference,
-        officialPresets, foreignPresets, page, presetChoices, dataVersion,
+        builtinPresets, otherPresets, page, presetChoices, dataVersion,
         setMenuOpen, setView, setTab, setNotice, setPage, localPreset, loadPresetRows,
         clearCompareCache: () => compareCache.current.clear(),
         load, selectPreset: (id) => setSelectedId(id),
         brokenOf: (id) => (state?.presets ?? []).find((preset) => preset.id === id)?.broken,
         createBlank: () => createPreset(undefined), copyPreset, simpleCopy, setPersona,
-        deletePreset, adoptPreset, setLocked, repairBlock: repairBlockMarker,
+        deletePreset, enablePreset, setLocked, repairBlock: repairBlockMarker,
         updatePreset, save, discard,
-        presetDirty, canRenamePreset, renamePreset,
+        presetDirty, canRenamePreset, renamePreset, renameForConflict,
         toggleRow, removeRow, moveRow, applyRowConfig, resetRowConfig,
         toggleConfig: (id) => setConfigEditorId((current) => current === id ? null : id),
         addGroup, removeGroup,

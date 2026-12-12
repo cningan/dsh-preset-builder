@@ -29,7 +29,7 @@ import {
   scanModule,
   validatePresets,
 } from './lib/patch.mjs'
-import { readBuiltInPreset, readRegistryDocument } from './lib/presets.mjs'
+import { deleteModeOf, duplicateDeclaration, readBuiltInPreset, readRegistryDocument, shippedPresetIds } from './lib/presets.mjs'
 import { emitListItem, parseYaml } from './lib/yaml.mjs'
 
 export const name = 'dsh-preset-builder'
@@ -43,8 +43,6 @@ export const Config = Schema.object({
 
 const PREFIX = '/plugins/preset-studio'
 const BODY_LIMIT = 1024 * 1024
-/** The four shipped presets; everything else is a custom preset. */
-const OFFICIAL_PRESETS = new Set(['minimal', 'standard', 'ptc', 'cordis'])
 
 export function apply(ctx, config) {
   ctx.inject(['webServer'], (scope) => {
@@ -106,6 +104,10 @@ async function dispatch(ctx, config, server, req, res) {
     if (req.method === 'POST' && route === '/presets/delete') {
       if (!sameOrigin(server, req)) return sendJson(res, { ok: false, error: 'cross-origin request rejected' }, 403)
       return sendJson(res, await deletePreset(ctx, await readJsonBody(req)))
+    }
+    if (req.method === 'POST' && route === '/presets/enable') {
+      if (!sameOrigin(server, req)) return sendJson(res, { ok: false, error: 'cross-origin request rejected' }, 403)
+      return sendJson(res, await enablePreset(ctx, await readJsonBody(req)))
     }
     if (req.method === 'POST' && route === '/presets/adopt') {
       if (!sameOrigin(server, req)) return sendJson(res, { ok: false, error: 'cross-origin request rejected' }, 403)
@@ -438,6 +440,21 @@ function patchPathOf(ctx) {
 }
 
 /**
+ * The installed Web bundle's preset directory, resolved from the profile
+ * (works for the packaged Desktop, an npm `dsh` install, and a checkout alike).
+ * `undefined` when the bundle cannot be resolved; every caller then falls back
+ * to the Loader declarations alone.
+ */
+function shippedPresetDir(ctx) {
+  try {
+    const url = resolveModuleUrl('@deepseek-ai/dsh-web-app/package.json', patchPathOf(ctx))
+    return url === null ? undefined : join(dirname(fileURLToPath(url)), 'presets')
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * Scope for `!!js` evaluation, mirroring a Loader entry: `baseUrl` is the file
  * URL the declaration lives in, and `ctx` answers `ctx.get(...)` probes.
  */
@@ -559,16 +576,20 @@ async function probePresets(ctx, presets) {
 }
 
 /**
- * Loader rows that declare an Agent preset, keyed by preset id. The declaration
- * row id is what an adopted preset must override.
+ * Every Loader row that declares an Agent preset. A preset id may appear more
+ * than once: that is a duplicate declaration, and one of the rows fails to
+ * register (`Duplicate agent preset: <id>`), so the list keeps all of them.
+ *
+ * @returns `{ rows, byId }`: `rows` in Loader order, `byId` grouping them.
  */
 function presetDeclarations(ctx) {
-  const found = new Map()
+  const rows = []
+  const byId = new Map()
   let entries = []
   try {
     entries = [...ctx.loader.entries()]
   } catch {
-    return found
+    return { rows, byId }
   }
   for (const entry of entries) {
     const options = entry?.options ?? {}
@@ -576,13 +597,16 @@ function presetDeclarations(ctx) {
     if (options.name !== AGENT_PRESET) continue
     const config = options.config
     if (config === null || typeof config !== 'object' || typeof config.id !== 'string') continue
-    if (found.has(config.id)) continue
     const rowId = typeof options.id === 'string' && options.id.length > 0
       ? options.id
       : (typeof entry.id === 'string' ? entry.id : '')
-    found.set(config.id, { rowId, config: cleanValue(config) })
+    const declaration = { id: config.id, rowId, config: cleanValue(config) }
+    rows.push(declaration)
+    const list = byId.get(declaration.id)
+    if (list === undefined) byId.set(declaration.id, [declaration])
+    else list.push(declaration)
   }
-  return found
+  return { rows, byId }
 }
 
 /** Loader row ids that currently declare an Agent preset (tombstones included). */
@@ -618,51 +642,89 @@ async function buildState(ctx, config) {
   const model = parseBlock(extractBlock(text))
   const registry = await listRegistryPresets(ctx)
   const declarations = presetDeclarations(ctx)
+  const presetDir = shippedPresetDir(ctx)
+  const shipped = new Set(shippedPresetIds(presetDir))
   const managedById = new Map(model.presets.map((preset) => [preset.id, preset]))
+  const rowsById = new Map(registry.map((row) => [row.id, row]))
   const presets = []
-  for (const row of registry) {
-    const own = managedById.get(row.id)
-    if (own !== undefined) {
-      managedById.delete(row.id)
-      presets.push({
-        ...row,
-        id: own.id,
-        name: own.name ?? row.name ?? '',
-        description: own.description ?? row.description,
-        order: own.order ?? row.order,
-        plugins: cleanValue(own.plugins),
-        kind: 'managed',
-        adopted: own.adopted === true,
-        rowId: own.rowId,
-        locked: model.locks.includes(own.id),
-        official: false,
-      })
+  const seen = new Set()
+  /**
+   * One roster row per preset id, from every layer that mentions it. `kind`
+   * names where its declaration lives; `managed` says this plugin owns a block
+   * row for it; `conflict` says a created row duplicates a declaration another
+   * layer already makes (the failure mode a shipped preset added by a DSH
+   * update once caused).
+   */
+  const consider = (id) => {
+    if (seen.has(id)) return
+    seen.add(id)
+    const own = managedById.get(id)
+    const row = rowsById.get(id)
+    const declared = declarations.byId.get(id) ?? []
+    // This plugin's own row is a declaration too; it is not a second declaration.
+    const ownRowId = own === undefined ? undefined : own.adopted === true ? own.rowId : `${ROW_PREFIX}${own.id}`
+    const external = declared.filter((entry) => entry.rowId !== ownRowId)
+    const kind = shipped.has(id) ? 'builtin' : (external.length > 0 ? 'plugin' : 'created')
+    const sourcePlugins = external[0]?.config?.plugins
+    const plugins = own !== undefined && Array.isArray(own.plugins)
+      ? cleanValue(own.plugins)
+      : (Array.isArray(sourcePlugins) ? cleanValue(sourcePlugins) : undefined)
+    const rowId = own?.adopted === true
+      ? own.rowId
+      : (external[0]?.rowId ?? (shipped.has(id) ? `preset-${id}` : undefined))
+    const conflict = duplicateDeclaration({
+      id,
+      managedCreated: own !== undefined && own.adopted !== true,
+      declaredRowIds: external.map((entry) => entry.rowId),
+      shipped: shipped.has(id),
+    })
+    presets.push({
+      ...(row ?? {}),
+      id,
+      ...(own === undefined ? {} : {
+        name: own.name ?? row?.name,
+        description: own.description ?? row?.description,
+        order: own.order ?? row?.order,
+      }),
+      ...(plugins === undefined ? {} : { plugins }),
+      kind,
+      managed: own !== undefined,
+      overridden: own?.adopted === true,
+      ...(rowId === undefined ? {} : { rowId }),
+      editable: own !== undefined || rowId !== undefined,
+      locked: model.locks.includes(id),
+      ...(conflict === undefined ? {} : { conflict }),
+      ...(own !== undefined && row === undefined ? { pending: true } : {}),
+    })
+  }
+  for (const row of registry) consider(row.id)
+  for (const id of managedById.keys()) consider(id)
+  for (const id of declarations.byId.keys()) consider(id)
+  for (const id of shipped) consider(id)
+  for (const preset of presets) {
+    if (preset.plugins !== undefined || preset.kind !== 'builtin') continue
+    try {
+      const file = await readBuiltInPreset(preset.id, presetDir)
+      if (file !== null && Array.isArray(file.plugins)) preset.plugins = cleanValue(file.plugins)
+    } catch {
+      // a shipped preset this installation cannot read stays view-only
+    }
+  }
+  const tombstoned = new Set(model.tombstones)
+  for (const preset of presets) {
+    // A tombstone turns a declaration another layer makes off; the row keeps
+    // existing in the Loader as a disabled entry, so the roster can offer
+    // "enable" instead of pretending the preset is gone.
+    if (preset.rowId !== undefined && tombstoned.has(preset.rowId)) {
+      preset.disabled = true
+      delete preset.pending
       continue
     }
-    const official = OFFICIAL_PRESETS.has(row.id)
-    const declaration = declarations.get(row.id)
-    presets.push({
-      ...row,
-      kind: official ? 'official' : 'foreign',
-      official,
-      adopted: false,
-      rowId: declaration?.rowId,
-      canAdopt: !official && declaration !== undefined,
-      locked: model.locks.includes(row.id),
-    })
-  }
-  for (const own of managedById.values()) {
-    presets.push({
-      ...own,
-      plugins: cleanValue(own.plugins),
-      kind: 'managed',
-      official: false,
-      pending: true,
-      locked: model.locks.includes(own.id),
-    })
+    if (preset.pending === true && preset.conflict === undefined && preset.broken === undefined) {
+      preset.broken = 'not registered by the Loader (activation failed; see the Host log)'
+    }
   }
   presets.sort((a, b) => {
-    if (a.official !== b.official) return a.official ? -1 : 1
     return (a.order ?? Infinity) - (b.order ?? Infinity) || a.id.localeCompare(b.id)
   })
   const inventory = buildInventory(ctx)
@@ -672,16 +734,8 @@ async function buildState(ctx, config) {
   for (const preset of presets) {
     if (Array.isArray(preset.plugins)) presetTrees.push(preset.plugins)
   }
-  for (const declaration of declarations.values()) {
+  for (const declaration of declarations.rows) {
     if (Array.isArray(declaration.config?.plugins)) presetTrees.push(declaration.config.plugins)
-  }
-  for (const id of OFFICIAL_PRESETS) {
-    try {
-      const builtIn = await readBuiltInPreset(id)
-      if (builtIn !== null && Array.isArray(builtIn.plugins)) presetTrees.push(builtIn.plugins)
-    } catch {
-      // a missing built-in preset is not fatal; the drawer simply lacks its modules
-    }
   }
   addPresetOnlyPackages(ctx, inventory.packages, presetTrees)
   return {
@@ -718,11 +772,43 @@ async function buildState(ctx, config) {
 /** Structured source of a preset that is not managed by this plugin. */
 async function presetSource(ctx, id) {
   if (typeof id !== 'string' || id.length === 0) throw new Error('id is required')
-  const builtIn = await readBuiltInPreset(id)
-  if (builtIn !== null) {
+  const declaration = presetDeclarations(ctx).byId.get(id)?.[0]
+  const model = parseBlock(extractBlock(await readPatch(patchPathOf(ctx))) ?? '')
+  const overridden = model.presets.some((preset) => preset.id === id && preset.adopted === true)
+  const builtIn = await readBuiltInPreset(id, shippedPresetDir(ctx))
+  if (builtIn !== null && !overridden) {
     // The copy will be declared in the profile patch, so expressions that
     // resolve against the shipped preset file are materialized here instead of
     // travelling with the expression and breaking at the new anchor.
+    const scope = expressionScope(ctx, builtIn.source)
+    const resolved = resolvePluginConfig(builtIn.plugins, (expression) => evaluateExpression(scope, expression))
+    return {
+      ok: true,
+      id,
+      kind: 'builtin',
+      name: builtIn.name,
+      description: builtIn.description,
+      order: builtIn.order,
+      plugins: cleanValue(resolved.plugins),
+      ...(resolved.failures.length > 0 ? { unresolved: resolved.failures } : {}),
+      source: builtIn.source,
+    }
+  }
+  if (declaration !== undefined && Array.isArray(declaration.config.plugins)) {
+    // A declaration another layer makes (including this plugin's own override)
+    // keeps groups, isolate and `!!js` expressions the registry flattens away.
+    return {
+      ok: true,
+      id,
+      kind: 'declaration',
+      name: typeof declaration.config.name === 'string' ? declaration.config.name : undefined,
+      description: typeof declaration.config.description === 'string' ? declaration.config.description : undefined,
+      order: typeof declaration.config.order === 'number' ? declaration.config.order : undefined,
+      plugins: cleanValue(declaration.config.plugins),
+      rowId: declaration.rowId,
+    }
+  }
+  if (builtIn !== null) {
     const scope = expressionScope(ctx, builtIn.source)
     const resolved = resolvePluginConfig(builtIn.plugins, (expression) => evaluateExpression(scope, expression))
     return {
@@ -776,7 +862,7 @@ async function presetYaml(ctx, id) {
   if (document !== null) {
     return { ok: true, id, kind: document.kind, yaml: document.yaml }
   }
-  const builtIn = await readBuiltInPreset(id)
+  const builtIn = await readBuiltInPreset(id, shippedPresetDir(ctx))
   if (builtIn !== null) {
     const row = {
       id: `${ROW_PREFIX}${id}`,
@@ -892,28 +978,55 @@ async function savePresets(ctx, config, body) {
   const current = parseBlock(previousBlock)
   current.tombstones = liveTombstones(ctx, current)
   const locked = new Set(current.locks)
-  const adoptedRows = new Map(current.presets.filter((preset) => preset.adopted === true).map((preset) => [preset.id, preset.rowId]))
+  const declarations = presetDeclarations(ctx)
+  const shipped = new Set(shippedPresetIds(shippedPresetDir(ctx)))
+  /**
+   * The Loader row a saved preset overrides, if it edits a declaration another
+   * layer already makes. A preset this plugin created itself keeps its own
+   * `preset-studio-<id>` row and must not take over anything.
+   */
+  const overrideRowOf = (preset) => {
+    const own = current.presets.find((candidate) => candidate.id === preset.id)
+    if (own !== undefined && own.adopted === true && typeof own.rowId === 'string') return own.rowId
+    if (typeof preset.overrideRowId === 'string' && preset.overrideRowId.length > 0) return preset.overrideRowId
+    return undefined
+  }
   const tombstones = [...current.tombstones]
   const removed = []
   const merged = []
-  for (const preset of presets) {
-    if (locked.has(preset.id)) {
-      const own = current.presets.find((candidate) => candidate.id === preset.id)
+  for (const incoming of presets) {
+    if (locked.has(incoming.id)) {
+      const own = current.presets.find((candidate) => candidate.id === incoming.id)
       if (own !== undefined) {
         merged.push(own)
         continue
       }
     }
-    const rowId = adoptedRows.get(preset.id)
-    if (rowId !== undefined) merged.push({ ...preset, adopted: true, rowId })
-    else merged.push({ ...preset, adopted: false })
+    const rowId = overrideRowOf(incoming)
+    if (rowId !== undefined) {
+      const preset = await materializeShippedExpressions(ctx, incoming)
+      merged.push({ ...preset, adopted: true, rowId })
+      continue
+    }
+    // Creating a preset may not reuse an id another layer already declares: the
+    // second declaration fails to register (`Duplicate agent preset`) and the
+    // preset disappears from every selection surface.
+    const declared = (declarations.byId.get(incoming.id) ?? []).filter((entry) => entry.rowId !== `${ROW_PREFIX}${incoming.id}`)
+    const collision = declared[0] ?? (shipped.has(incoming.id) ? { rowId: `preset-${incoming.id}` } : undefined)
+    if (collision !== undefined) {
+      return {
+        ok: false,
+        error: `preset id "${incoming.id}" is already declared by ${collision.rowId}; rename this preset or edit that declaration instead`,
+        problems: [`${incoming.id}: duplicate declaration ${collision.rowId}`],
+      }
+    }
+    merged.push({ ...incoming, adopted: false })
   }
   for (const own of current.presets) {
     if (presets.some((preset) => preset.id === own.id)) continue
     removed.push(own.id)
-    if (own.adopted === true && typeof own.rowId === 'string' && !tombstones.includes(own.rowId)) {
-      tombstones.push(own.rowId)
-    }
+    // Dropping an override restores the declaration another layer made; it is
+    // never tombstoned, because the preset itself was not created here.
   }
   const locks = current.locks.filter((id) => !removed.includes(id))
   const probeProblems = await probePresets(ctx, merged)
@@ -924,11 +1037,22 @@ async function savePresets(ctx, config, body) {
   return applyAndReconcile(ctx, path, previous, nextBlock)
 }
 
-/** Remove a preset: managed entries are dropped, adopted/foreign declarations are tombstoned. */
+/**
+ * Remove a preset from the roster.
+ *
+ * `mode` names what happens to the declaration:
+ *  - `delete`  a preset this plugin created: drop its insert row;
+ *  - `revert`  an override: drop the override row, restoring the declaration
+ *              another layer makes;
+ *  - `disable` a declaration this plugin does not own: keep it but disable its
+ *              Loader row with a tombstone.
+ *
+ * The default picks the mode from where the declaration lives, so a client
+ * that sends only `{ id }` still does the right thing.
+ */
 async function deletePreset(ctx, body) {
   const id = body?.id
   if (typeof id !== 'string' || id.length === 0) return { ok: false, error: 'id is required' }
-  if (OFFICIAL_PRESETS.has(id)) return { ok: false, error: 'official presets cannot be deleted' }
   const path = patchPathOf(ctx)
   const previous = await readPatch(path)
   const previousBlock = extractBlock(previous) ?? ''
@@ -938,25 +1062,57 @@ async function deletePreset(ctx, body) {
   model.tombstones = liveTombstones(ctx, model)
   if (model.locks.includes(id)) return { ok: false, error: 'preset is locked; unlock it first' }
   const own = model.presets.find((preset) => preset.id === id)
-  if (own !== undefined) {
-    model.presets = model.presets.filter((preset) => preset.id !== id)
-    if (own.adopted === true && typeof own.rowId === 'string' && !model.tombstones.includes(own.rowId)) {
-      model.tombstones.push(own.rowId)
+  const declarations = presetDeclarations(ctx)
+  const external = (declarations.byId.get(id) ?? []).filter((entry) => own?.adopted !== true || entry.rowId !== own.rowId)
+  const mode = typeof body?.mode === 'string' && body.mode.length > 0
+    ? body.mode
+    : deleteModeOf({ managed: own !== undefined, overridden: own?.adopted === true })
+  if (mode === 'delete' || mode === 'revert') {
+    if (own === undefined) {
+      return { ok: false, error: `${id} is not managed by the preset workshop; use mode "disable" to turn off a declaration another layer makes` }
     }
+    model.presets = model.presets.filter((preset) => preset.id !== id)
+  } else if (mode === 'disable') {
+    const rowId = own?.adopted === true
+      ? own.rowId
+      : (external[0]?.rowId ?? (own === undefined ? `preset-${id}` : `${ROW_PREFIX}${own.id}`))
+    if (own !== undefined) model.presets = model.presets.filter((preset) => preset.id !== id)
+    if (typeof rowId === 'string' && rowId.length > 0 && !model.tombstones.includes(rowId)) model.tombstones.push(rowId)
   } else {
-    const declaration = presetDeclarations(ctx).get(id)
-    if (declaration === undefined) return { ok: false, error: `preset declaration not found: ${id}` }
-    if (!model.tombstones.includes(declaration.rowId)) model.tombstones.push(declaration.rowId)
+    return { ok: false, error: `unknown delete mode: ${mode}` }
   }
   model.locks = model.locks.filter((lockId) => lockId !== id)
   return applyAndReconcile(ctx, path, previous, buildBlock(model))
 }
 
-/** Take management of another layer's declaration by overriding its Loader row. */
+/** Turn a tombstoned declaration back on. */
+async function enablePreset(ctx, body) {
+  const id = body?.id
+  if (typeof id !== 'string' || id.length === 0) return { ok: false, error: 'id is required' }
+  const path = patchPathOf(ctx)
+  const previous = await readPatch(path)
+  const previousBlock = extractBlock(previous) ?? ''
+  const conflict = conflictOf(body, previousBlock)
+  if (conflict !== null) return conflict
+  const model = parseBlock(previousBlock)
+  model.tombstones = liveTombstones(ctx, model)
+  const shipped = new Set(shippedPresetIds(shippedPresetDir(ctx)))
+  const rowId = presetDeclarations(ctx).byId.get(id)?.[0]?.rowId
+    ?? (shipped.has(id) ? `preset-${id}` : `${ROW_PREFIX}${id}`)
+  if (!model.tombstones.includes(rowId)) {
+    return { ok: false, error: `no tombstone disables ${id} (row ${rowId})` }
+  }
+  model.tombstones = model.tombstones.filter((candidate) => candidate !== rowId)
+  return applyAndReconcile(ctx, path, previous, buildBlock(model))
+}
+
+/**
+ * Take management of another layer's declaration by overriding its Loader row.
+ * Kept for clients written before saving an edit created the override itself.
+ */
 async function adoptPreset(ctx, body) {
   const id = body?.id
   if (typeof id !== 'string' || id.length === 0) return { ok: false, error: 'id is required' }
-  if (OFFICIAL_PRESETS.has(id)) return { ok: false, error: 'official presets cannot be adopted' }
   const path = patchPathOf(ctx)
   const previous = await readPatch(path)
   const previousBlock = extractBlock(previous) ?? ''
@@ -966,7 +1122,7 @@ async function adoptPreset(ctx, body) {
   model.tombstones = liveTombstones(ctx, model)
   if (model.locks.includes(id)) return { ok: false, error: 'preset is locked; unlock it first' }
   if (model.presets.some((preset) => preset.id === id)) return { ok: false, error: 'preset is already managed' }
-  const declaration = presetDeclarations(ctx).get(id)
+  const declaration = presetDeclarations(ctx).byId.get(id)?.[0]
   if (declaration === undefined) {
     return { ok: false, error: 'cannot adopt: this preset has no Loader declaration row (it may be registered at runtime)' }
   }
@@ -984,6 +1140,31 @@ async function adoptPreset(ctx, body) {
     adopted: true,
   })
   return applyAndReconcile(ctx, path, previous, buildBlock(model))
+}
+
+/**
+ * Materialize `!!js` config values of a shipped preset before it is copied into
+ * the profile patch.
+ *
+ * A shipped declaration evaluates its expressions against its own bundle file;
+ * after the override moves the same rows into the profile patch, the Loader
+ * would evaluate them against the profile instead, where the anchors (such as
+ * `@deepseek-ai/dsh-agent-preset/package.json`) need not resolve. Overriding a
+ * shipped preset therefore lands concrete values, exactly like copying it.
+ */
+async function materializeShippedExpressions(ctx, preset) {
+  const dir = shippedPresetDir(ctx)
+  if (!shippedPresetIds(dir).includes(preset.id)) return preset
+  let shipped
+  try {
+    shipped = await readBuiltInPreset(preset.id, dir)
+  } catch {
+    return preset
+  }
+  if (shipped === null || !Array.isArray(shipped.plugins)) return preset
+  const scope = expressionScope(ctx, shipped.source)
+  const resolved = resolvePluginConfig(preset.plugins, (expression) => evaluateExpression(scope, expression), { skipDisabled: true })
+  return { ...preset, plugins: resolved.plugins }
 }
 
 /**
@@ -1007,11 +1188,10 @@ async function repairBlock(ctx, body) {
   return applyTextAndReconcile(ctx, path, previous, next)
 }
 
-/** Lock or unlock a custom preset; locked presets are never rewritten. */
+/** Lock or unlock a preset; locked presets are never rewritten. */
 async function lockPreset(ctx, body) {
   const id = body?.id
   if (typeof id !== 'string' || id.length === 0) return { ok: false, error: 'id is required' }
-  if (OFFICIAL_PRESETS.has(id)) return { ok: false, error: 'official presets are always read-only' }
   const path = patchPathOf(ctx)
   const previous = await readPatch(path)
   const previousBlock = extractBlock(previous) ?? ''
