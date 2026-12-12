@@ -136,8 +136,19 @@ try {
   expect('a blank preset is created and selected', createdId.length > 0, createdId)
 
   await page.click('css=.ps-topnav button:nth-child(1)')
-  await wait(600)
-  expect('simple base picker', await setSelect('基础预设', createdId))
+  await wait(900)
+  // The simple page mounts after the Host state read; retry instead of racing it.
+  let simpleReady = false
+  for (let attempt = 0; attempt < 10 && !simpleReady; attempt += 1) {
+    simpleReady = await setSelect('基础预设', createdId)
+    if (!simpleReady) await wait(300)
+  }
+  const simpleDiag = simpleReady ? null : await page.evaluate(() => ({
+    selects: [...document.querySelectorAll('select')].map((node) => node.getAttribute('aria-label')),
+    text: (document.querySelector('.ps-root')?.innerText ?? '').slice(0, 300),
+    body: document.body.innerText.slice(0, 120),
+  }))
+  expect('simple base picker', simpleReady, simpleDiag)
   await wait(400)
   if (await page.evaluate(() => Boolean([...document.querySelectorAll('button')].find((button) => button.textContent.trim() === '复制并编辑')))) {
     await page.click('loc=role:button[name="复制并编辑"]')

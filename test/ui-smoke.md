@@ -6,7 +6,7 @@ CI 只跑纯函数和 HTTP 契约；界面行为用隔离实例验证，避免�
 
 前置条件：
 
-- Windows，PATH 里有 `dsh`、`pnpm`、`ego-browser`。
+- Windows，PATH 里有 `dsh`、`pnpm`、`ego-browser`。`dsh` 可以是 `.ps1`、`.cmd` 或 `.exe`；脚本用调用运算符启动它，路径里带空格也没问题。
 - `ego-browser` 需要 **full access / danger-full-access** 终端；默认文件沙箱下它无法连接 bootstrap。
 - 脚本会在仓库下建 `.tmp-ui-smoke`、选空闲端口、建临时 profile，正常结束后清理。
 

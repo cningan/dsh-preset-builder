@@ -61,7 +61,12 @@ try {
   $stderr = Join-Path $temp 'dsh.err.log'
   $dsh = (Get-Command dsh -ErrorAction Stop).Source
   $pwsh = (Get-Process -Id $PID).Path
-  $dshArgs = @('-NoProfile', '-File', $dsh, '--profile', 'verify', '--host', '127.0.0.1', '--port', "$Port", '--no-open')
+  # `-File` only accepts a .ps1, and Start-Process does not quote arguments: a
+  # PATH entry like "...\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd"
+  # would split at the space. The call operator handles .ps1/.cmd/.exe and the
+  # quoting in one place.
+  $dshCommand = "& '$dsh' --profile verify --host 127.0.0.1 --port $Port --no-open"
+  $dshArgs = @('-NoProfile', '-Command', $dshCommand)
   $server = Start-Process -FilePath $pwsh -ArgumentList $dshArgs -PassThru `
     -RedirectStandardOutput $stdout -RedirectStandardError $stderr -WindowStyle Hidden
 
