@@ -57,6 +57,9 @@ window.__ModuleLoader__.load({
       foreignHint: '这个预设由其它插件声明。接管后，它的组合在这里可编辑，声明也会写入本 profile。',
       officialHint: '内置预设与自建预设同一套管理：保存会写入覆盖行，随时可以恢复默认。',
       emptyPresets: '还没有自定义预设。',
+      statusLegend: '来源与状态',
+      statusLegendText: '来源：自建（自己新建或复制的，不额外标注）、插件声明、已覆盖（本 profile 覆盖了别处的声明）。状态：冲突（代号与其它声明相撞，保存会被拒绝）、未保存、锁定（只读）、已禁用（声明还在但不启用）、无法挂载（Loader 没注册它，通常是行配置或模块问题）。一个预设最多显示 3 个状态标识，其余收在 +N 里。',
+      drawerToggle: '包抽屉',
       blockMissingComment: '托管块缺少说明注释（# >>> dsh-preset-builder managed block …）。这不影响读写；补回后便于识别这个模块。',
       blockMissingCommentAuto: '这些行确实是工坊写的，可以补回注释。',
       blockMissingCommentFix: '补回注释',
@@ -310,6 +313,9 @@ window.__ModuleLoader__.load({
       foreignHint: 'Another layer declares this preset. Adopt it to edit its composition; the declaration is then owned by this profile.',
       officialHint: 'Built-in presets are managed like any other: saving writes an override row that can be reverted.',
       emptyPresets: 'No custom preset yet.',
+      statusLegend: 'Source and state',
+      statusLegendText: 'Source: created (made or copied here, not labelled), plugin-declared, overridden (this profile overrides another layer). State: conflict (the id collides with another declaration, so saving is refused), unsaved, locked (read-only), disabled (still declared but not enabled), not mounted (the Loader never registered it — usually a row or module problem). At most three state chips show at once; the rest collapse into +N.',
+      drawerToggle: 'Package drawer',
       blockMissingComment: 'The managed module lost its opening comment (# >>> dsh-preset-builder managed block …). This does not affect reads or writes; restoring it only makes the module easier to recognise.',
       blockMissingCommentAuto: 'These rows are provably the Workshop\'s, so the comment can be restored here.',
       blockMissingCommentFix: 'Restore comment',
@@ -1108,6 +1114,10 @@ window.__ModuleLoader__.load({
       return allowed.includes(value) ? value : fallback
     }
 
+    function memoryBool(value, fallback) {
+      return typeof value === 'boolean' ? value : fallback
+    }
+
     function memoryFlags(value) {
       const flags = {}
       for (const [key, flag] of Object.entries(memoryObject(value))) if (flag === true) flags[key] = true
@@ -1548,15 +1558,37 @@ window.__ModuleLoader__.load({
         menuNameCounts.set(name, (menuNameCounts.get(name) ?? 0) + 1)
       }
       const menuLabel = (preset) => presetChoiceLabel(preset, menuNameCounts, api.resolveText)
-      const badgesFor = (preset, meta) => {
-        const list = []
-        if (preset.kind === 'plugin') list.push(h('span', { key: 'p', style: styles.badge }, t('pluginTag')))
-        if (meta?.overridden === true) list.push(h('span', { key: 'ov', style: styles.badge }, t('overriddenTag')))
-        if (meta?.disabled === true) list.push(h('span', { key: 'dis', style: styles.badgeWarn }, t('disablePreset')))
-        if (preset.locked === true || meta?.locked === true) list.push(h('span', { key: 'l', style: styles.badgeWarn }, t('locked')))
-        if (meta?.conflict !== undefined) list.push(h('span', { key: 'c', style: styles.badgeWarn }, t('conflictId')))
-        if (meta?.broken !== undefined && meta?.disabled !== true) list.push(h('span', { key: 'b', style: styles.badgeWarn }, t('broken')))
-        return list
+      /*
+       * Two dimensions, one row of chips: where the declaration lives (source)
+       * and what needs attention (state). Before this, every channel had its own
+       * badge and its own colour, so a preset could carry four chips and a reader
+       * had no idea which one mattered. Actionable state comes first, quiet labels
+       * fold into `+N`.
+       */
+      const chipsFor = (preset, meta) => {
+        const items = []
+        if (meta?.conflict !== undefined) items.push({ tone: 'error', label: t('conflictId'), hint: t('conflictIdHint') })
+        if (meta?.broken !== undefined && meta?.disabled !== true) items.push({ tone: 'error', label: t('broken'), hint: t('brokenHint') })
+        if (api.presetDirty(preset)) items.push({ tone: 'warn', label: t('unsavedHere'), hint: t('unsaved') })
+        if (preset.kind === 'plugin') items.push({ tone: 'source', label: t('pluginTag') })
+        if (meta?.overridden === true) items.push({ tone: 'source', label: t('overriddenTag') })
+        if (meta?.disabled === true) items.push({ tone: 'muted', label: t('disablePreset') })
+        if (preset.locked === true || meta?.locked === true) items.push({ tone: 'muted', label: t('locked'), hint: t('lockedHint') })
+        return items
+      }
+      const chips = (items) => {
+        const shown = items.slice(0, 3)
+        const rest = items.slice(3)
+        const styleOf = (tone) => (tone === 'error' ? styles.badgeError : tone === 'warn' ? styles.badgeWarnYellow : styles.badge)
+        return [
+          ...shown.map((item, index) => h('span', { key: 'chip-' + index, style: styleOf(item.tone), title: item.hint }, item.label)),
+          rest.length === 0
+            ? null
+            : h('span', {
+                key: 'chip-rest', style: styles.badge,
+                title: rest.map((item) => (item.hint === undefined ? item.label : item.label + ': ' + item.hint)).join('\n'),
+              }, '+' + rest.length),
+        ]
       }
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12, padding: '10px 0 12px' } },
         h('div', { className: 'ps-sticky', style: { position: 'sticky', top: 0, zIndex: 5, paddingBottom: 6, background: 'var(--dsw-alias-bg-base, Canvas)' } },
@@ -1583,12 +1615,13 @@ window.__ModuleLoader__.load({
               builtin.map((preset) => h(PresetItem, {
                 key: preset.id, api, preset,
                 name: presetLabel(preset, api.resolveText),
-                badges: badgesFor(preset, stateById.get(preset.id)),
+                badges: chips(chipsFor(preset, stateById.get(preset.id))),
               })))
           : null,
         h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
           h('div', { style: styles.sectionHead },
             h('span', { style: styles.sectionTitle }, t('custom') + ' · ' + customItems.length),
+            h(Help, { api, title: t('statusLegend'), text: t('statusLegendText') }),
             h(Help, { api, title: t('custom'), text: t('helpPresetKinds') })),
           customItems.length === 0 ? h('div', { style: styles.empty }, t('emptyPresets')) : null,
           customItems.map((preset) => {
@@ -1596,7 +1629,7 @@ window.__ModuleLoader__.load({
             return h(PresetItem, {
               key: preset.id, api, preset,
               name: presetLabel(preset, api.resolveText),
-              badges: badgesFor(preset, meta),
+              badges: chips(chipsFor(preset, meta)),
             })
           })))
     }
@@ -2865,6 +2898,10 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = React.useState(null)
       const [status, setStatus] = React.useState(() => warm === null ? { phase: 'loading', message: '' } : { phase: 'ready', message: '' })
       const [collapsed, setCollapsed] = React.useState(() => memoryFlags(remembered.collapsedGroups))
+      // The drawer is 332px of permanent width; on a 1366px screen that is most of
+      // the difference between a cramped and a comfortable editor, so it can fold
+      // away. The choice is remembered like the other positions.
+      const [drawerOpen, setDrawerOpen] = React.useState(() => memoryBool(remembered.drawerOpen, true))
       const [configEditorId, setConfigEditorId] = React.useState(null)
       const [isolateEditorId, setIsolateEditorId] = React.useState(null)
       const [selectedGroupId, setSelectedGroupId] = React.useState(() => memoryText(remembered.targetGroupId))
@@ -2934,8 +2971,9 @@ window.__ModuleLoader__.load({
           page, selectedId, view, tab,
           collapsedGroups: collapsed,
           targetGroupId: selectedGroupId,
+          drawerOpen,
         })
-      }, [page, selectedId, view, tab, collapsed, selectedGroupId])
+      }, [page, selectedId, view, tab, collapsed, selectedGroupId, drawerOpen])
 
       const selected = React.useMemo(() => {
         const own = draft.find((preset) => preset.id === selectedId)
@@ -3481,6 +3519,14 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ps-actions' },
             state?.profile?.name ? h('span', { className: 'ps-profile', style: styles.profileChip }, h('span', { style: styles.profileDot }), 'profile: ' + state.profile.name) : null,
             state?.hmr === false ? h('span', { style: styles.badgeWarn }, 'HMR off') : null,
+            page === 'standard'
+              ? h('button', {
+                  type: 'button', 'aria-label': t('drawerToggle'), 'aria-pressed': drawerOpen,
+                  title: t('drawerToggle'),
+                  style: { ...styles.iconButton, opacity: drawerOpen ? 1 : 0.55 },
+                  onClick: () => setDrawerOpen((open) => !open),
+                }, h(Icon, { name: 'package', size: 14 }))
+              : null,
             h(DesignNotes, { api }),
             h('button', {
               type: 'button', style: styles.iconButton, title: t('refresh'), 'aria-label': t('refresh'),
@@ -3506,8 +3552,10 @@ window.__ModuleLoader__.load({
             ? h(React.Fragment, null,
                 h('aside', { className: 'ps-scroll', 'data-ps-scroll': 'left', style: { ...styles.column, ...styles.left } }, h(PresetColumn, { api })),
                 h('main', { className: 'ps-scroll', 'data-ps-scroll': 'editor', style: { ...styles.column, ...styles.middle } }, h(Editor, { api })),
-                h('aside', { style: { ...styles.right, display: 'flex', flexDirection: 'column', minHeight: 0 } },
-                  h(Drawer, { api })))
+                drawerOpen
+                  ? h('aside', { style: { ...styles.right, display: 'flex', flexDirection: 'column', minHeight: 0 } },
+                      h(Drawer, { api }))
+                  : null)
             : page === 'compare'
               ? h('main', { className: 'ps-scroll', 'data-ps-scroll': 'page', style: { ...styles.column, flex: '1 1 auto', padding: 0 } }, h(ComparePage, { api }))
               : h('main', { className: 'ps-scroll', 'data-ps-scroll': 'page', style: { ...styles.column, flex: '1 1 auto', padding: 0 } }, h(SimplePage, { api }))))

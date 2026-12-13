@@ -200,6 +200,27 @@ try {
   const stateReads = await page.evaluate(() => (window.__uiSmokeFetches ?? []).filter((url) => url.includes('/preset-studio/state')).length)
   expect('opening the workshop reads state once', stateReads === 1, stateReads)
 
+  // 包抽屉占 332px：1366 宽屏幕上，收不收它就是编辑器局促与否的差别。
+  const editorWidth = () => page.evaluate(() => Math.round(
+    document.querySelector('main[data-ps-scroll="editor"]')?.getBoundingClientRect().width ?? 0))
+  const toggleDrawer = () => page.evaluate(() => {
+    const button = document.querySelector('button[aria-label="包抽屉"]')
+    if (!button) return false
+    button.click()
+    return true
+  })
+  const widthWithDrawer = await editorWidth()
+  expect('the package drawer can be folded away', await toggleDrawer())
+  await wait(500)
+  const widthWithoutDrawer = await editorWidth()
+  expect('folding the drawer hands its width to the editor', widthWithoutDrawer > widthWithDrawer + 250,
+    { widthWithDrawer, widthWithoutDrawer })
+  expect('the folded drawer removes the package list', await page.evaluate(() => document.querySelector('.ps-search') === null))
+  await toggleDrawer()
+  await wait(500)
+  const widthRestored = await editorWidth()
+  expect('the drawer comes back', Math.abs(widthRestored - widthWithDrawer) <= 1, { widthWithDrawer, widthRestored })
+
   // A freshly created preset is the editable baseline: the simple page edits any
   // preset in place now, and only an unsaved preset exposes an editable ID.
   await page.click('css=.ps-new')
