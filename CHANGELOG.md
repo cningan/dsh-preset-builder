@@ -8,6 +8,8 @@
 - **兼容：覆盖内置预设时先求值 `!!js` config**。内置声明的表达式是按自己的 bundle 文件求值的（如 Creator 的 `customSkillDirs`），搬进 profile 补丁会指向错误锚点；现在保存覆盖前按内置预设来源文件求值并落成具体值，与「复制官方预设」同一条路径。
 - **健壮性：内置名单解析有三条路**。`process.resourcesPath`/`execPath` 定位（桌面 ASAR）、`@deepseek-ai/dsh-web-app/package.json` 模块解析兜底（npm 安装/源码检出）、都读不到时退化为只按 Loader 声明判断——功能不中断。
 - **界面**：内置预设显示与设置页一致的本地化名称（标准模式 / 聊天模式 / PTC 模式 / 极简模式 / 创造模式），未知新内置预设回退显示 id；弱化「接管」「外部」文案；冲突行显示可点击的「改代号」；已禁用预设显示「启用」。
+- **修复：简易页遇到没有 persona 行的预设会卸载整个主区**。空白预设的行列表是空的，简易页原来用 `persona === null` 判空，`findPersonaRow` 返回的 `undefined` 漏过去，读到 `persona.config` 时抛 `TypeError`；DSH 的 slot 捕获渲染异常后卸载该面板，主区只剩侧栏。现在缺行统一归一为 `null`，并把人设输入框做成「没有行也能写」：输入即新增一行 `@deepseek-ai/dsh-persona`（`config.prefix`，放在最前），空白预设可以在简易页从零写完人设，到标准页能看到这一行。
+- **UI 冒烟加固**：除 `window.onerror` / `unhandledrejection` 外同时捕获 `console.error`——slot 崩溃这类由 React 报告、不会触发窗口错误的失败从此会让冒烟直接报出原始堆栈；新建预设菜单按本地化名称（并兼容 id）选择官方预设。
 - **不做版本钉子**：不声明 `engines.dsh`。DSH 仍在 rc，钉版本会让一次升级直接拒绝加载整个工坊；抗升级靠动态发现 + 能力探测 + 预挂载校验 + 冲突可见。取舍见 [ADR-0007](docs/adr/0007-uniform-preset-management.md)，升级差异调研见 [docs/upgrade-0.3.md](docs/upgrade-0.3.md)。
 - `test/unit.mjs` 49 → 55 项（新增内置名单目录发现、重复声明冲突、删除模式选择 3 项，含合成 `presets/` 目录夹具）；隔离实例 E2E 覆盖冲突拒绝/改代号/覆盖内置/恢复默认/禁用与启用。
 

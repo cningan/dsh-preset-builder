@@ -44,8 +44,19 @@ async function capture(name) {
   }
 }
 
-async function dismissDialogs() {
-  for (let i = 0; i < 6; i += 1) {
+/**
+ * Close the first-run gate dialog.
+ *
+ * A fresh profile shows the "开始使用 / 登录 DeepSeek 账号，或添加 API Key"
+ * dialog whose full-screen mask intercepts every pointer click, so it must be
+ * dismissed before driving the panel. It can mount several seconds after the
+ * document loads, so `minWaitMs` keeps sampling long enough to catch it; a few
+ * consecutive empty samples then mean the dialog stack is really gone.
+ */
+async function dismissDialogs({ minWaitMs = 0 } = {}) {
+  const start = Date.now()
+  let clean = 0
+  for (let i = 0; i < 100; i += 1) {
     const action = await page.evaluate(() => {
       const dialog = document.querySelector('[role="dialog"]')
       if (!dialog) return null
@@ -62,9 +73,11 @@ async function dismissDialogs() {
       }
       return null
     })
-    if (action === null) return
+    clean = action === null ? clean + 1 : 0
+    if (clean >= 3 && Date.now() - start >= minWaitMs) return
     await wait(400)
   }
+  throw new Error('a modal dialog stayed open')
 }
 
 async function setSelect(label, value) {
@@ -76,6 +89,46 @@ async function setSelect(label, value) {
     select.dispatchEvent(new Event('change', { bubbles: true }))
     return true
   }, { label, value })
+}
+
+/**
+ * Open the workshop, tolerating a client re-registration.
+ *
+ * The first page load writes the app's own settings row into the profile
+ * patch; DSH reconciles the profile and re-registers this plugin's client,
+ * which unmounts the panel. That is expected once per fresh profile, so the
+ * smoke re-opens the entry instead of racing it.
+ */
+async function openWorkshop() {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    if (await page.evaluate(() => Boolean(document.querySelector('.ps-root')))) return true
+    const entry = await page.evaluate(() => Boolean(document.querySelector('button[aria-label="预设工坊"]')))
+    if (!entry) {
+      await wait(500)
+      continue
+    }
+    await clickSidebarEntry()
+  }
+  return Boolean(await page.evaluate(() => Boolean(document.querySelector('.ps-root'))))
+}
+
+/**
+ * Click the sidebar entry through the DOM.
+ *
+ * The shell keeps transient overlays (the new-session splash, tooltips) over the
+ * sidebar while the page settles; a pointer click can land on them and never
+ * reach the button. A DOM click fires the same React handler and is stable
+ * across those overlays.
+ */
+async function clickSidebarEntry() {
+  const clicked = await page.evaluate(() => {
+    const button = document.querySelector('button[aria-label="预设工坊"]')
+    if (!button) return false
+    button.click()
+    return true
+  })
+  if (clicked) await wait(1200)
+  return clicked
 }
 
 async function compareMetrics() {
@@ -93,15 +146,36 @@ async function compareMetrics() {
 }
 
 try {
-  const task = await taskSpace('preset-builder-ui-smoke')
+  // A fresh task space per run: reusing one lets a previous run's stalled
+  // navigation or open dialog leak into the next run.
+  const task = await taskSpace(`preset-builder-ui-smoke-${Date.now()}`)
   page = task.page('p1')
   await page.goto(url)
   await wait(2500)
+
+  await dismissDialogs({ minWaitMs: 6000 })
+  await page.cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 839, deviceScaleFactor: 1, mobile: false })
+  // Dismissing the welcome dialog writes the app's first-run settings row into
+  // the profile; DSH then reconciles the profile and re-registers this plugin's
+  // client (the panel unmounts, possibly with a reload). Settle that cycle
+  // before installing probes or opening the workshop, or the probe state and
+  // the panel itself disappear mid-test.
+  await wait(4000)
 
   await page.evaluate(() => {
     window.__uiSmokeErrors = []
     addEventListener('error', (event) => window.__uiSmokeErrors.push(String(event.message || event.error || 'error')))
     addEventListener('unhandledrejection', (event) => window.__uiSmokeErrors.push('unhandledrejection: ' + String(event.reason)))
+    // A crashing slot entry is reported through console.error while DSH unmounts
+    // the panel; the window 'error' event never sees it, so the smoke must.
+    const originalError = console.error.bind(console)
+    console.error = (...args) => {
+      window.__uiSmokeErrors.push('console.error: ' + args
+        .map((argument) => String(argument && argument.stack ? argument.stack : argument))
+        .join(' ')
+        .slice(0, 400))
+      originalError(...args)
+    }
     // 打开工作台只应读一次状态：依赖环会让它每秒重读十几次并导致页面闪动。
     window.__uiSmokeFetches = []
     const originalFetch = window.fetch
@@ -111,16 +185,16 @@ try {
       return originalFetch.apply(this, arguments)
     }
   })
-  await dismissDialogs()
-  await page.cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 839, deviceScaleFactor: 1, mobile: false })
-  await wait(400)
 
   if (await page.evaluate(() => Boolean(document.querySelector('button[aria-label="打开侧边栏"]')))) {
     await page.click('css=button[aria-label="打开侧边栏"]')
     await wait(300)
   }
-  await page.click('css=button[aria-label="预设工坊"]')
-  await wait(1400)
+  await openWorkshop()
+  // The first-run settings write lands right after the welcome dialog is
+  // dismissed and makes DSH reconcile the profile (the panel remounts). Give
+  // that cycle time to finish before driving the panel.
+  await wait(2500)
   expect('workshop opens', await page.evaluate(() => Boolean(document.querySelector('.ps-topnav'))))
   await wait(1200)
   const stateReads = await page.evaluate(() => (window.__uiSmokeFetches ?? []).filter((url) => url.includes('/preset-studio/state')).length)
@@ -134,19 +208,31 @@ try {
   await wait(900)
   const createdId = await page.evaluate(() => document.querySelector('.ps-preset-active code')?.textContent?.trim() ?? '')
   expect('a blank preset is created and selected', createdId.length > 0, createdId)
+  await capture('standard')
 
+  await openWorkshop()
   await page.click('css=.ps-topnav button:nth-child(1)')
   await wait(900)
   // The simple page mounts after the Host state read; retry instead of racing it.
   let simpleReady = false
   for (let attempt = 0; attempt < 10 && !simpleReady; attempt += 1) {
+    if (!(await page.evaluate(() => Boolean(document.querySelector('.ps-root'))))) {
+      await openWorkshop()
+      if (await page.evaluate(() => Boolean(document.querySelector('.ps-topnav')))) {
+        await page.click('css=.ps-topnav button:nth-child(1)')
+        await wait(600)
+      }
+    }
     simpleReady = await setSelect('基础预设', createdId)
     if (!simpleReady) await wait(300)
   }
   const simpleDiag = simpleReady ? null : await page.evaluate(() => ({
     selects: [...document.querySelectorAll('select')].map((node) => node.getAttribute('aria-label')),
     text: (document.querySelector('.ps-root')?.innerText ?? '').slice(0, 300),
-    body: document.body.innerText.slice(0, 120),
+    root: Boolean(document.querySelector('.ps-root')),
+    main: (document.querySelector('main')?.innerText ?? '').slice(0, 200),
+    href: location.href,
+    errors: (window.__uiSmokeErrors ?? []).slice(0, 5),
   }))
   expect('simple base picker', simpleReady, simpleDiag)
   await wait(400)
@@ -282,8 +368,7 @@ try {
     await wait(1200)
     expect('the workshop unmounts when another panel takes the main slot',
       await page.evaluate(() => !document.querySelector('.ps-topnav')))
-    await page.click('css=button[aria-label="预设工坊"]')
-    await wait(1400)
+  await clickSidebarEntry()
   } else {
     warnings.push('no second sidebar panel to switch to; the in-session switch check was skipped')
   }
@@ -336,8 +421,8 @@ try {
       if (button) button.click()
     }, otherPanel)
     await wait(1200)
-    await page.click('css=button[aria-label="预设工坊"]')
-    await wait(2000)
+    await clickSidebarEntry()
+    await wait(800)
     const frames = await page.evaluate(() => window.__psFrames ?? [])
     const reachable = frames.filter(([, max]) => max >= PAGE_SCROLL)
     expect('the remembered offset is in place on the first painted frame',
@@ -433,20 +518,37 @@ try {
   await page.click('css=.ps-new')
   await wait(400)
   const creatorCopied = await page.evaluate(() => {
+    // The menu shows shipped presets under their localized names; accept the
+    // id as well so the check survives a locale change.
+    const labels = ['创造模式', 'Creator mode', 'cordis']
     const button = [...document.querySelectorAll('button')]
-      .find((node) => (node.textContent || '').trim() === 'cordis')
+      .find((node) => labels.includes((node.textContent || '').trim()))
     if (!button) return false
     button.click()
     return true
   })
   expect('the Creator preset can be copied from the menu', creatorCopied)
   await wait(2500)
-  const copySkillPath = await page.evaluate(() => {
-    const node = [...document.querySelectorAll('*')]
-      .find((element) => element.children.length === 0 && /customSkillDirs/.test(element.textContent || ''))
-    return node === null ? null : node.textContent
+  // The YAML tab renders the whole preset through the Host, so the copied row's
+  // `customSkillDirs` is visible no matter which groups are collapsed.
+  const yamlTab = await page.evaluate(() => {
+    const button = [...document.querySelectorAll('button')]
+      .find((node) => (node.textContent || '').trim() === 'YAML')
+    if (!button) return false
+    button.click()
+    return true
   })
-  expect('the copied row stores a concrete skill directory', /dsh-agent-preset/.test(String(copySkillPath)), copySkillPath)
+  let copySkillPath = null
+  for (let attempt = 0; attempt < 12 && copySkillPath === null; attempt += 1) {
+    await wait(350)
+    copySkillPath = await page.evaluate(() => {
+      const node = [...document.querySelectorAll('div, pre, code')]
+        .find((element) => element.children.length === 0 && /customSkillDirs/.test(element.textContent || '')) ?? null
+      return node === null ? null : node.textContent
+    })
+  }
+  expect('the copied row points at the preset skill directory', /dsh-agent-preset/.test(String(copySkillPath)),
+    yamlTab ? String(copySkillPath).slice(0, 300) : 'the YAML tab is missing')
   const saveClicked = await page.evaluate(() => {
     const button = [...document.querySelectorAll('button')]
       .find((node) => (node.textContent || '').trim() === '保存' && !node.disabled)
@@ -458,7 +560,7 @@ try {
   await wait(2600)
   const saveFailure = await page.evaluate(() => {
     const node = [...document.querySelectorAll('*')]
-      .find((element) => element.children.length === 0 && /保存失败/.test(element.textContent || ''))
+      .find((element) => element.children.length === 0 && /保存失败/.test(element.textContent || '')) ?? null
     return node === null ? null : node.textContent
   })
   expect('saving the copy reports no failure', saveFailure === null, saveFailure)
@@ -471,11 +573,27 @@ try {
   if (jsErrors.length > 0) throw new Error('page errors')
 
   // 整页刷新后同样回到原位（localStorage 支撑，与进程内切页无关）。
+  // 先把对比页重新打开一次：记录只在「标准页选中的预设与写入时相同」时才沿用，
+  // 而复制/保存已经换过选中预设，这一步让随后的刷新检查验证真正的持久化。
+  await page.click('css=.ps-topnav button:nth-child(3)')
+  await wait(1200)
+  const rememberedBeforeReload = await page.evaluate(() => {
+    const memory = JSON.parse(localStorage.getItem('dsh.preset-studio.view.v1') ?? 'null')
+    return { page: memory?.page ?? null, selectedId: memory?.selectedId ?? null, compare: memory?.compare ?? null }
+  })
   await page.goto(url)
   await page.evaluate(() => {
     window.__uiSmokeErrors = []
     addEventListener('error', (event) => window.__uiSmokeErrors.push(String(event.message || event.error || 'error')))
     addEventListener('unhandledrejection', (event) => window.__uiSmokeErrors.push('unhandledrejection: ' + String(event.reason)))
+    const originalError = console.error.bind(console)
+    console.error = (...args) => {
+      window.__uiSmokeErrors.push('console.error: ' + args
+        .map((argument) => String(argument && argument.stack ? argument.stack : argument))
+        .join(' ')
+        .slice(0, 400))
+      originalError(...args)
+    }
     // 打开工作台只应读一次状态：依赖环会让它每秒重读十几次并导致页面闪动。
     window.__uiSmokeFetches = []
     const originalFetch = window.fetch
@@ -491,21 +609,32 @@ try {
     await page.click('css=button[aria-label="打开侧边栏"]')
     await wait(400)
   }
-  await page.click('css=button[aria-label="预设工坊"]')
-  await wait(1600)
+  await clickSidebarEntry()
+  await wait(400)
   const afterReload = await page.evaluate(() => ({
     page: [...document.querySelectorAll('.ps-topnav button')].findIndex((button) => button.dataset.active === 'true'),
+  }))
+  const PAGE_INDEX = { simple: 0, standard: 1, compare: 2 }
+  expect('a page reload lands on the same page', afterReload.page === PAGE_INDEX[rememberedBeforeReload.page],
+    { rememberedBeforeReload, afterReload })
+
+  await page.click('css=.ps-topnav button:nth-child(3)')
+  await wait(1200)
+  const pairAfterReload = await page.evaluate(() => ({
     a: document.querySelector('select[aria-label="预设 A"]')?.value ?? null,
     b: document.querySelector('select[aria-label="预设 B"]')?.value ?? null,
   }))
-  expect('a page reload lands on the same page', afterReload.page === 2, afterReload)
   expect('a page reload keeps the compare pair',
-    afterReload.a === compareBefore.a && afterReload.b === compareBefore.b, afterReload)
+    pairAfterReload.a === rememberedBeforeReload.compare?.leftId
+      && pairAfterReload.b === rememberedBeforeReload.compare?.rightId,
+    { rememberedBeforeReload, pairAfterReload })
 
   await page.click('css=.ps-topnav button:nth-child(2)')
   await wait(900)
-  const presetAfterReload = await page.evaluate(() => document.querySelector('.ps-preset-active code')?.textContent?.trim() ?? null)
-  expect('a page reload keeps the selected preset', presetAfterReload === saved.value, presetAfterReload)
+  const selectedAfterReload = await page.evaluate(() => document.querySelector('.ps-preset-active code')?.textContent?.trim() ?? null)
+  expect('a page reload keeps the selected preset', selectedAfterReload === rememberedBeforeReload.selectedId, {
+    rememberedBeforeReload, selectedAfterReload,
+  })
 
   const jsErrorsAfterReload = await page.evaluate(() => window.__uiSmokeErrors || [])
   checks.push({ name: 'page errors after reload', ok: jsErrorsAfterReload.length === 0, detail: jsErrorsAfterReload })
@@ -515,7 +644,7 @@ try {
     ok: true,
     checks,
     warnings,
-    metrics: { wide, collapsed, expanded, initial, cleared, invalid, saved, compareBefore, afterReturn, compareAfter, afterReload, presetAfterReload },
+    metrics: { wide, collapsed, expanded, initial, cleared, invalid, saved, compareBefore, afterReturn, compareAfter, afterReload, pairAfterReload, selectedAfterReload },
   }, null, 2))
 } catch (error) {
   console.error('UI_SMOKE_FAIL:', error && error.stack ? error.stack : String(error))

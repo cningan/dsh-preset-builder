@@ -25,9 +25,9 @@ pwsh test/ui-smoke.ps1 -Keep           # 保留日志与截图，便于失败排
 - 界面记忆：切到另一个侧栏面板后工作台确实卸载；回来后仍在对比页，A/B 与「只看差异」保持，标准页的选中预设也不变。
 - 滚动位置：对比页滚到 900 后切面板再回来仍在 900；包抽屉在切页后回到原处；渲染过程中的自动归零不会把记录清成 0。
 - 序号：新建空白预设得到「现有最大号 + 1」（官方占 1–4 时是 `#5`）。
-- 复制官方 Creator：菜单里点 `cordis` 生成的副本在编辑器里是具体 skills 路径；点「保存」出现「已保存」、没有「保存失败」。
+- 复制官方 Creator：菜单里点「创造模式」（也接受 id `cordis`）生成的副本在 YAML 预览里带 `customSkillDirs` 与 `dsh-agent-preset` 路径；点「保存」出现「已保存」、没有「保存失败」。
 - 整页刷新后仍落在同一页、同一预设与同一对比组合；断言里用一个旧文档标记消失来确认页面真的重载了。
-- 捕获窗口 `error` / `unhandledrejection`（刷新后再捕获一次）。
+- 捕获窗口 `error` / `unhandledrejection` 与 `console.error`（刷新后再捕获一次）：DSH 的 slot 崩溃只走 `console.error`，不会触发窗口错误。
 
 `ego-browser` 不继承任意环境变量，所以 wrapper 把 URL 通过 `globalThis.__UI_SMOKE_CONFIG__` 注入脚本，而不是依赖 `$env:UI_SMOKE_URL`。手工直跑时：
 
@@ -65,7 +65,7 @@ $source | ego-browser nodejs
 
 ## 排查
 
-- `ElementResolutionError` / 元素被遮挡：弹窗先关，侧栏先展开；定位用 `aria-label`、`.ps-topnav button:nth-child(n)`、`role`，不要用 `text=中文`（「简易」会同时匹配预设名）。
+- `ElementResolutionError` / 元素被遮挡：新 profile 的首次运行门（「开始使用 / 登录 DeepSeek 账号，或添加 API Key」）有一层全屏遮罩，且它可能比文档晚几秒挂载；脚本会等它并关闭。其它弹窗先关，侧栏先展开；定位用 `aria-label`、`.ps-topnav button:nth-child(n)`、`role`，不要用 `text=中文`（「简易」会同时匹配预设名）。
 - `Cannot capture a screenshot while the window is minimized`：恢复 ego 窗口，或先不带 `-Screenshots` 跑断言。
 - `ego-browser` 报无法连接 bootstrap：换 full access 终端；这是沙箱边界，不是脚本问题。
 - 本机没装 `ego-browser` 时脚本无法启动；可临时用 Edge `--headless=new --remote-debugging-port` + CDP 手工执行同一组断言（2026-11 的界面记忆验证即如此），但不要为此替换仓库里的脚本。

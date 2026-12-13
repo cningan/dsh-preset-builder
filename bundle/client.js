@@ -239,7 +239,8 @@ window.__ModuleLoader__.load({
       simplePersona: '人设提示词',
       simplePersonaHint: '写清这个 Agent 是谁、该怎么做事；会写入 persona 的 prefix，保存后对新会话生效。',
       simplePersonaPlaceholder: '例如：你是一名谨慎的代码审阅者，先读代码再给结论……',
-      simpleNoPersona: '这个预设没有 persona 行；请到标准页添加后再来。',
+      simpleNoPersona: '这个预设没有 persona 行，且当前不可编辑。',
+      simplePersonaAdd: '这个预设还没有 persona 行；在这里输入会新增一行 persona。',
       simpleMore: '更多设置（标准页）',
       simpleSuffix: ' 简易版',
       simpleEditing: '正在编辑',
@@ -491,7 +492,8 @@ window.__ModuleLoader__.load({
       simplePersona: 'Persona prompt',
       simplePersonaHint: 'Describe who this Agent is and how it should work; it becomes the persona prefix and applies to new sessions after saving.',
       simplePersonaPlaceholder: 'e.g. You are a careful code reviewer: read the code first, then give conclusions…',
-      simpleNoPersona: 'This preset has no persona row; add one on the Standard page first.',
+      simpleNoPersona: 'This preset has no persona row and is not editable.',
+      simplePersonaAdd: 'This preset has no persona row yet; typing here adds one.',
       simpleMore: 'More settings (Standard page)',
       simpleSuffix: ' simple',
       simpleEditing: 'Editing',
@@ -2351,7 +2353,7 @@ window.__ModuleLoader__.load({
         ? null
         : (api.localPreset(workingId) ?? (api.state?.presets ?? []).find((preset) => preset.id === workingId) ?? null)
       const base = baseId === null ? null : (api.localPreset(baseId) ?? (api.state?.presets ?? []).find((preset) => preset.id === baseId) ?? null)
-      const persona = working === null ? null : findPersonaRow(working.plugins)
+      const persona = working === null ? null : (findPersonaRow(working.plugins) ?? null)
       const locked = working?.locked === true
       const editable = working !== null && !locked && working.editable !== false && working.disabled !== true
       const canEditId = working !== null && !locked && api.canRenamePreset(working.id)
@@ -2526,17 +2528,21 @@ window.__ModuleLoader__.load({
                 h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
                   h('label', { htmlFor: 'ps-simple-persona', style: styles.sectionTitle }, t('simplePersona')),
                   h(Help, { api, title: t('simplePersona'), text: t('simplePersonaHint') })),
-                persona === null
-                  ? h('div', { style: styles.muted }, t('simpleNoPersona'))
-                  : h('textarea', {
-                      id: 'ps-simple-persona',
-                      className: 'ps-simple-persona',
-                      style: { ...styles.textarea, resize: 'vertical' },
-                      value: String(persona.config?.prefix ?? ''),
-                      placeholder: t('simplePersonaPlaceholder'),
-                      disabled: !editable,
-                      onChange: (event) => api.setPersona(working.id, event.target.value),
-                    }),
+                persona !== null || editable
+                  ? h(React.Fragment, null,
+                      h('textarea', {
+                        id: 'ps-simple-persona',
+                        className: 'ps-simple-persona',
+                        style: { ...styles.textarea, resize: 'vertical' },
+                        value: persona === null ? '' : String(persona.config?.prefix ?? ''),
+                        placeholder: t('simplePersonaPlaceholder'),
+                        disabled: !editable,
+                        onChange: (event) => api.setPersona(working.id, event.target.value),
+                      }),
+                      persona === null
+                        ? h('div', { style: { ...styles.muted, fontSize: 11 } }, t('simplePersonaAdd'))
+                        : null)
+                  : h('div', { style: styles.muted }, t('simpleNoPersona')),
                 h('div', { style: { ...styles.muted, fontSize: 11 } }, t('simplePersonaHint'))),
               locked ? h('div', { style: styles.badgeWarn }, t('simpleLocked')) : null,
               !locked && working.kind !== 'created' && editable
@@ -3111,8 +3117,13 @@ window.__ModuleLoader__.load({
       }
 
       const setPersona = (presetId, text) => mutatePlugins(presetId, (plugins) => {
-        const row = findPersonaRow(plugins)
-        if (row === undefined) return
+        let row = findPersonaRow(plugins)
+        if (row === undefined) {
+          // A blank preset starts without a persona row; typing a prompt here
+          // creates it, so the simple page is enough to write one from scratch.
+          row = { id: 'persona', name: '@deepseek-ai/dsh-persona', config: {} }
+          plugins.unshift(row)
+        }
         const config = row.config !== null && typeof row.config === 'object' && !Array.isArray(row.config) ? { ...row.config } : {}
         config.prefix = text
         row.config = config
