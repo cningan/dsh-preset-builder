@@ -1539,6 +1539,15 @@ window.__ModuleLoader__.load({
       const others = api.otherPresets ?? []
       const stateById = new Map((api.state?.presets ?? []).map((preset) => [preset.id, preset]))
       const customItems = mergeCustomRows(draft, others)
+      // The copy menu lists exactly what the column above lists: one row per
+      // preset id. Concatenating `draft` and `others` here printed every managed
+      // preset twice (it is in both lists), which is what the menu showed before.
+      const menuNameCounts = new Map()
+      for (const preset of [...builtin, ...customItems]) {
+        const name = String(presetLabel(preset, api.resolveText))
+        menuNameCounts.set(name, (menuNameCounts.get(name) ?? 0) + 1)
+      }
+      const menuLabel = (preset) => presetChoiceLabel(preset, menuNameCounts, api.resolveText)
       const badgesFor = (preset, meta) => {
         const list = []
         if (preset.kind === 'plugin') list.push(h('span', { key: 'p', style: styles.badge }, t('pluginTag')))
@@ -1554,21 +1563,17 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'ps-new', style: { ...styles.buttonPrimary, width: '100%', padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }, onClick: () => api.setMenuOpen(!api.menuOpen) },
             h(Icon, { name: 'plus', size: 14, style: { opacity: 0.9 } }), t('newPreset')),
           api.menuOpen ? h('div', { style: styles.menu },
-            h('button', { type: 'button', style: styles.menuItem, onClick: () => api.createBlank() }, t('blank')),
+            h('button', { type: 'button', className: 'ps-menu-item', style: styles.menuItem, onClick: () => api.createBlank() }, t('blank')),
             builtin.length > 0 ? h('div', { style: { ...styles.sectionTitle, marginTop: 4 } }, t('copyOfficial')) : null,
             builtin.map((preset) => h('button', {
-              key: 'o-' + preset.id, type: 'button', style: styles.menuItem,
+              key: 'o-' + preset.id, type: 'button', className: 'ps-menu-item ps-menu-official', style: styles.menuItem,
               onClick: () => api.copyPreset(preset),
-            }, presetLabel(preset, api.resolveText))),
-            (draft.length + others.length) > 0 ? h('div', { style: { ...styles.sectionTitle, marginTop: 4 } }, t('copyCustom')) : null,
-            draft.map((preset) => h('button', {
-              key: 'd-' + preset.id, type: 'button', style: styles.menuItem,
+            }, menuLabel(preset))),
+            customItems.length > 0 ? h('div', { style: { ...styles.sectionTitle, marginTop: 4 } }, t('copyCustom')) : null,
+            customItems.map((preset) => h('button', {
+              key: 'c-' + preset.id, type: 'button', className: 'ps-menu-item ps-menu-custom', style: styles.menuItem,
               onClick: () => api.copyPreset(preset),
-            }, presetLabel(preset, api.resolveText))),
-            others.map((preset) => h('button', {
-              key: 'f-' + preset.id, type: 'button', style: styles.menuItem,
-              onClick: () => api.copyPreset(preset),
-            }, presetLabel(preset, api.resolveText)))
+            }, menuLabel(preset)))
           ) : null),
         builtin.length > 0
           ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },

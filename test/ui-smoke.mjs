@@ -568,6 +568,27 @@ try {
     await page.evaluate(() => [...document.querySelectorAll('*')]
       .some((node) => node.children.length === 0 && (node.textContent || '').trim() === '已保存')))
 
+  // 新建预设菜单与左栏是同一份名单：一个预设一条。左栏早已按 id 合并，菜单
+  // 却把「本地草稿」和「Host 名单」直接拼接——自建预设在两边都有，于是每一条
+  // 都出现两次（0.10.0 在真实 profile 上就是这样）。
+  await page.click('css=.ps-new')
+  await wait(400)
+  const copyMenu = await page.evaluate(() => {
+    const labels = [...document.querySelectorAll('.ps-menu-item')]
+      .map((node) => (node.textContent || '').trim())
+    const custom = document.querySelectorAll('.ps-menu-custom').length
+    const official = document.querySelectorAll('.ps-menu-official').length
+    const column = document.querySelectorAll('.ps-preset').length
+    return {
+      labels, custom, official, column,
+      duplicates: labels.filter((label, index) => labels.indexOf(label) !== index),
+    }
+  })
+  expect('the copy menu lists one entry per preset', copyMenu.custom === copyMenu.column - copyMenu.official, copyMenu)
+  expect('the copy menu repeats no entry', copyMenu.duplicates.length === 0, copyMenu)
+  await page.click('css=.ps-new')
+  await wait(300)
+
   const jsErrors = await page.evaluate(() => window.__uiSmokeErrors || [])
   checks.push({ name: 'page errors', ok: jsErrors.length === 0, detail: jsErrors })
   if (jsErrors.length > 0) throw new Error('page errors')
