@@ -570,17 +570,34 @@ try {
 
   // 新建预设菜单与左栏是同一份名单：一个预设一条。左栏早已按 id 合并，菜单
   // 却把「本地草稿」和「Host 名单」直接拼接——自建预设在两边都有，于是每一条
-  // 都出现两次（0.10.0 在真实 profile 上就是这样）。
+  // 都出现两次（0.10.0 在真实 profile 上就是这样）。菜单项按结构定位（菜单根 =
+  // 「空白预设」按钮的父节点，按小节标题切分），不依赖样式类，才能在修复前的
+  // 构建上复现同一个差。
   await page.click('css=.ps-new')
   await wait(400)
   const copyMenu = await page.evaluate(() => {
-    const labels = [...document.querySelectorAll('.ps-menu-item')]
-      .map((node) => (node.textContent || '').trim())
-    const custom = document.querySelectorAll('.ps-menu-custom').length
-    const official = document.querySelectorAll('.ps-menu-official').length
-    const column = document.querySelectorAll('.ps-preset').length
+    const blank = [...document.querySelectorAll('button')]
+      .find((node) => (node.textContent || '').trim() === '空白预设')
+    const root = blank === undefined ? null : blank.parentElement
+    const children = root === null ? [] : [...root.children]
+    const titleAt = (pattern) => children
+      .findIndex((node) => node.tagName !== 'BUTTON' && pattern.test(node.textContent || ''))
+    const officialAt = titleAt(/复制官方预设|Copy an official preset/)
+    const customAt = titleAt(/复制自定义预设|Copy a custom preset/)
+    const buttonsFrom = (index) => {
+      if (index < 0) return []
+      const end = [officialAt, customAt].filter((value) => value > index).sort((a, b) => a - b)[0] ?? children.length
+      return children.slice(index + 1, end).filter((node) => node.tagName === 'BUTTON')
+    }
+    const text = (node) => (node.textContent || '').trim()
+    const officialLabels = buttonsFrom(officialAt).map(text)
+    const customLabels = buttonsFrom(customAt).map(text)
+    const labels = [blank, ...buttonsFrom(officialAt), ...buttonsFrom(customAt)].map(text)
     return {
-      labels, custom, official, column,
+      labels, officialLabels, customLabels,
+      official: officialLabels.length,
+      custom: customLabels.length,
+      column: document.querySelectorAll('.ps-preset').length,
       duplicates: labels.filter((label, index) => labels.indexOf(label) !== index),
     }
   })
