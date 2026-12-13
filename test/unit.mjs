@@ -12,7 +12,8 @@ import { describeDisabledExpression } from '../bundle/lib/platform.mjs'
 import { emitListItem, parseYaml } from '../bundle/lib/yaml.mjs'
 import { addInactiveBundlePackages, addPresetOnlyPackages, pickText, textMap } from '../bundle/lib/inventory.mjs'
 import { conflictUsage, inactiveUsage, isCollectableRow } from '../bundle/lib/rules.mjs'
-import { canonicalConfig, configFieldDiff, configFields, diffPresetRows, flattenPresetRows } from '../bundle/lib/diff.mjs'
+import { canonicalConfig, configFieldDiff, configFields, diffPresetRows, flattenPresetRows, groupDiffByPackage, modulePackageOf } from '../bundle/lib/diff.mjs'
+import { healthSummary, leafRows, presetDrift } from '../bundle/lib/health.mjs'
 import { evaluateExpression, resolvePluginConfig, resolveValue } from '../bundle/lib/expressions.mjs'
 import { CORRECT_WINDOW, INPUT_WINDOW, rememberOffset, rememberScroll, shouldApply, shouldRemember } from '../bundle/lib/scroll-memory.mjs'
 import { deleteModeOf, duplicateDeclaration, mergeCustomRows, readShippedPreset, shippedPresetIds } from '../bundle/lib/presets.mjs'
@@ -957,5 +958,51 @@ test('removal follows where the declaration lives', () => {
   assert.equal(deleteModeOf({ managed: true, overridden: false }), 'delete')
 })
 
+test('health rows skip groups and keep the declaration order', () => {
+  const rows = leafRows([
+    { id: 'persona', name: '@deepseek-ai/dsh-persona' },
+    { id: 'planning', name: 'cordis:group', group: true, config: [{ id: 'plan-mode', name: '@deepseek-ai/dsh-plan-mode' }] },
+    { id: 'broken' },
+  ])
+  assert.deepEqual(rows.map((row) => row.id), ['persona', 'plan-mode', 'broken'])
+  assert.equal(rows[2].name, '')
+})
+
+test('drift compares an override with the shipped preset by row id', () => {
+  const shipped = [{ id: 'a', name: 'x' }, { id: 'b', name: 'y' }, { id: 'group', name: 'cordis:group', group: true, config: [{ id: 'c', name: 'z' }] }]
+  const own = [{ id: 'a', name: 'x' }, { id: 'c', name: 'z' }, { id: 'old', name: 'w' }]
+  assert.deepEqual(presetDrift(shipped, own), { added: ['b'], removed: ['old'] })
+})
+
+test('health summary counts presets and severities', () => {
+  const summary = healthSummary([
+    { issues: [{ severity: 'error' }, { severity: 'warn' }] },
+    { issues: [] },
+    { issues: [{ severity: 'warn' }] },
+  ])
+  assert.deepEqual(summary, { checked: 3, presets: 2, errors: 1, warnings: 2 })
+})
+
+test('package part of a module name keeps the scope', () => {
+  assert.equal(modulePackageOf('@deepseek-ai/dsh-tool-fs/lib/deep'), '@deepseek-ai/dsh-tool-fs')
+  assert.equal(modulePackageOf('left-pad'), 'left-pad')
+  assert.equal(modulePackageOf(''), '')
+})
+
+test('diff rows group by package, biggest change first', () => {
+  const groups = groupDiffByPackage([
+    { key: 'a', id: 'a', name: '@deepseek-ai/dsh-tool-fs', status: 'only-left' },
+    { key: 'b', id: 'b', name: '@deepseek-ai/dsh-tool-fs', status: 'config' },
+    { key: 'c', id: 'c', name: '@deepseek-ai/dsh-persona', status: 'same' },
+    { key: 'd', id: 'd', name: '@deepseek-ai/dsh-persona', status: 'only-right' },
+  ])
+  assert.deepEqual(groups.map((group) => [group.package, group.changed]), [
+    ['@deepseek-ai/dsh-tool-fs', 2],
+    ['@deepseek-ai/dsh-persona', 1],
+  ])
+  assert.equal(groups[0].onlyLeft, 1)
+  assert.equal(groups[0].config, 1)
+  assert.equal(groups[0].items.length, 2)
+})
 console.log(`
 ${passed} checks passed`)

@@ -142,6 +142,20 @@ window.__ModuleLoader__.load({
       saveFailed: '保存失败',
       conflict: '托管块已被别处修改，已重新读取；请重试。',
       warnings: '检查提示',
+      healthCheck: '检查',
+      healthTitle: '检查结果',
+      healthAllGood: '没有发现问题。',
+      healthChecked: '已检查 {n} 个预设。',
+      healthSummary: '{presets} 个预设有问题 · {errors} 个错误 · {warnings} 个警告',
+      healthClose: '关闭',
+      healthIssues: '有检查问题',
+      healthMissing: '包不存在：{name}',
+      healthNotPlugin: '不是插件（没有根模块入口）：{name}',
+      healthUnreadable: '读不到这个包：{name}',
+      healthConflict: '代号冲突：{ids}',
+      healthNotRegistered: '没有注册到 Loader：{detail}',
+      healthBuiltinAdded: '内置预设新增了 {n} 行：{ids}',
+      healthBuiltinRemoved: '内置预设不再声明 {n} 行：{ids}',
       viewStructure: '结构视图',
       viewPackage: '包视图',
       addGroup: '新建组',
@@ -229,6 +243,9 @@ window.__ModuleLoader__.load({
       compareNoDiff: '没有差异。',
       compareHelp: '按 Loader 行 id 对齐：同 id 才视为同一行。状态取有效值，组被禁用时其子行也按禁用比较；条件行单列，不与启用合并。',
       compareRules: '对齐规则',
+      compareModeRow: '按行',
+      compareModePackage: '按包',
+      comparePackageHint: '按包归并：每个包显示两侧的行数差与变动，展开看具体行。',
       simpleTitle: '快速设置',
       simpleIntro: '选一个预设，改名字、ID、描述与人设，保存即可。',
       simplePickBase: '基础预设',
@@ -401,6 +418,20 @@ window.__ModuleLoader__.load({
       saveFailed: 'Save failed',
       conflict: 'The managed block changed elsewhere; reloaded. Please retry.',
       warnings: 'Checks',
+      healthCheck: 'Check',
+      healthTitle: 'Health check',
+      healthAllGood: 'No problems found.',
+      healthChecked: 'Checked {n} presets.',
+      healthSummary: '{presets} preset(s) with issues · {errors} error(s) · {warnings} warning(s)',
+      healthClose: 'Close',
+      healthIssues: 'Health issues',
+      healthMissing: 'Package not found: {name}',
+      healthNotPlugin: 'Not a plugin (no root module entry): {name}',
+      healthUnreadable: 'Cannot read this package: {name}',
+      healthConflict: 'ID conflict: {ids}',
+      healthNotRegistered: 'Not registered by the Loader: {detail}',
+      healthBuiltinAdded: 'The built-in preset gained {n} row(s): {ids}',
+      healthBuiltinRemoved: 'The built-in preset no longer declares {n} row(s): {ids}',
       viewStructure: 'Structure',
       viewPackage: 'Packages',
       addGroup: 'Add group',
@@ -488,6 +519,9 @@ window.__ModuleLoader__.load({
       compareNoDiff: 'No differences.',
       compareHelp: 'Aligned by Loader row id: only the same id counts as the same row. States are effective, so a row inside a disabled group is compared as disabled; conditional rows stay separate from enabled ones.',
       compareRules: 'Alignment rules',
+      compareModeRow: 'By row',
+      compareModePackage: 'By package',
+      comparePackageHint: 'Grouped by package: each package shows its row delta on both sides; expand for the rows.',
       simpleTitle: 'Quick setup',
       simpleIntro: 'Pick a preset, then adjust its name, ID, description and persona before saving.',
       simplePickBase: 'Base preset',
@@ -631,6 +665,12 @@ window.__ModuleLoader__.load({
       .ps-cmp-cell.modpath { background: color-mix(in srgb, currentColor 3.5%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, currentColor 20%, transparent); }
       .ps-cmp-cell.ghost { background: repeating-linear-gradient(135deg, color-mix(in srgb, currentColor 3%, transparent) 0 6px, transparent 6px 12px); }
       .ps-cmp-gutter { display: flex; align-items: center; justify-content: center; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; font-weight: 700; }
+      .ps-cmp-pkg { border-top: 1px solid color-mix(in srgb, currentColor 6%, transparent); }
+      .ps-cmp-pkg:first-child { border-top: none; }
+      .ps-cmp-pkg-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+      .ps-cmp-pkg-head:hover { background: color-mix(in srgb, currentColor 3.5%, transparent); }
+      .ps-cmp-pkg-body { display: flex; flex-direction: column; gap: 2px; padding: 0 12px 10px 30px; }
+      .ps-cmp-pkg-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; line-height: 1.5; }
       .ps-cmp-main { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; min-width: 0; }
       .ps-cmp-identity { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
       .ps-cmp-modline { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -846,6 +886,21 @@ window.__ModuleLoader__.load({
     function presetChoiceLabel(choice, nameCounts, resolveText) {
       const name = String(presetLabel(choice, resolveText))
       return (nameCounts.get(name) ?? 0) > 1 ? name + ' · ' + choice.id : name
+    }
+
+    /** One line of the health report, from the Host's issue code. */
+    function healthIssueText(t, issue) {
+      const ids = Array.isArray(issue.ids) ? issue.ids.join(', ') : ''
+      switch (issue.code) {
+        case 'missing': return t('healthMissing', { name: issue.module })
+        case 'not-a-plugin': return t('healthNotPlugin', { name: issue.module })
+        case 'unreadable': return t('healthUnreadable', { name: issue.module })
+        case 'conflict': return t('healthConflict', { ids })
+        case 'not-registered': return t('healthNotRegistered', { detail: issue.detail })
+        case 'builtin-added': return t('healthBuiltinAdded', { n: issue.ids.length, ids })
+        case 'builtin-removed': return t('healthBuiltinRemoved', { n: issue.ids.length, ids })
+        default: return String(issue.code ?? '')
+      }
     }
 
     function platformLabel(text) {
@@ -1070,6 +1125,44 @@ window.__ModuleLoader__.load({
         items.push(item)
       }
       return { items, summary }
+    }
+
+    /** Package part of a module specifier; the golden contract lives in lib/diff.mjs. */
+    function modulePackageOf(name) {
+      if (typeof name !== 'string' || name.length === 0) return ''
+      if (name.startsWith('@')) {
+        const parts = name.split('/')
+        return parts.length >= 2 ? parts[0] + '/' + parts[1] : name
+      }
+      return name.split('/')[0]
+    }
+
+    /**
+     * Compare rows regrouped by package: the question a reader actually asks
+     * ("switching presets, which packages gain or lose rows?"). Row-id alignment
+     * stays the advanced view.
+     * Golden contract: `bundle/lib/diff.mjs` `groupDiffByPackage`.
+     */
+    function groupDiffByPackage(items) {
+      const groups = new Map()
+      for (const item of items) {
+        const pkg = modulePackageOf(item.name)
+        let group = groups.get(pkg)
+        if (group === undefined) {
+          group = { package: pkg, items: [], onlyLeft: 0, onlyRight: 0, state: 0, config: 0, path: 0, same: 0 }
+          groups.set(pkg, group)
+        }
+        group.items.push(item)
+        if (item.status === 'only-left') group.onlyLeft += 1
+        else if (item.status === 'only-right') group.onlyRight += 1
+        else if (item.status === 'state') group.state += 1
+        else if (item.status === 'config') group.config += 1
+        else if (item.status === 'path') group.path += 1
+        else group.same += 1
+      }
+      return [...groups.values()]
+        .map((group) => ({ ...group, changed: group.onlyLeft + group.onlyRight + group.state + group.config + group.path }))
+        .sort((left, right) => right.changed - left.changed || left.package.localeCompare(right.package))
     }
 
     // ---------- view memory ----------
@@ -1539,6 +1632,9 @@ window.__ModuleLoader__.load({
               ...badges,
               api.presetDirty(preset)
                 ? h('span', { style: styles.badgeWarn, title: t('unsaved') }, t('unsavedHere'))
+                : null,
+              (api.healthErrorsOf?.(preset.id) ?? 0) > 0
+                ? h('span', { title: t('healthIssues'), style: { width: 6, height: 6, borderRadius: 999, background: 'var(--ps-danger)', flex: '0 0 auto' } })
                 : null),
             h('span', { style: { ...styles.presetMeta, display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
               h('code', { style: { ...styles.code, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } }, preset.id),
@@ -2752,6 +2848,35 @@ window.__ModuleLoader__.load({
         expanded && fields.length > 0 ? h(FieldDiffPanel, { t, fields }) : null)
     }
 
+    /** One package in the by-package comparison: its row delta, expandable to rows. */
+    function PackageDiffRow({ t, group }) {
+      const [open, setOpen] = React.useState(false)
+      const chips = [
+        group.onlyLeft > 0 ? h('span', { key: 'l', className: 'ps-cmp-chip' }, '−' + group.onlyLeft) : null,
+        group.onlyRight > 0 ? h('span', { key: 'r', className: 'ps-cmp-chip' }, '+' + group.onlyRight) : null,
+        group.state > 0 ? h('span', { key: 's', className: 'ps-cmp-chip' }, '~' + group.state) : null,
+        group.config > 0 ? h('span', { key: 'c', className: 'ps-cmp-chip' }, 'Δ' + group.config) : null,
+        group.path > 0 ? h('span', { key: 'p', className: 'ps-cmp-chip' }, '↕' + group.path) : null,
+        group.same > 0 ? h('span', { key: 'e', className: 'ps-cmp-chip' }, '=' + group.same) : null,
+      ]
+      return h('div', { className: 'ps-cmp-pkg' },
+        h('button', { type: 'button', className: 'ps-cmp-pkg-head', 'aria-expanded': open, onClick: () => setOpen(!open) },
+          h('code', { className: 'ps-cmp-id' }, group.package || t('compareValueEmpty')),
+          h('span', { style: { flex: '1 1 auto' } }),
+          chips,
+          h('span', { className: 'ps-cmp-diffbar-action' }, open ? t('compareCollapse') + ' ▴' : t('compareExpand') + ' ▾')),
+        open
+          ? h('div', { className: 'ps-cmp-pkg-body' },
+              group.items.map((item) => {
+                const meta = compareStatusMeta(t, item.status)
+                return h('div', { key: item.key, className: 'ps-cmp-pkg-row' },
+                  h('span', { className: 'ps-cmp-gutter', style: { color: meta.color, width: 18 } }, meta.glyph),
+                  h('code', { className: 'ps-cmp-id' }, item.id || t('compareValueEmpty')),
+                  h('span', { className: 'ps-cmp-mod' }, item.name))
+              }))
+          : null)
+    }
+
     function ComparePage({ api }) {
       const t = api.t
       const choices = api.presetChoices
@@ -2772,14 +2897,15 @@ window.__ModuleLoader__.load({
       const [leftId, setLeftId] = React.useState(() => keepPair ? rememberedLeft : initialLeft)
       const [rightId, setRightId] = React.useState(() => rememberedRight !== null ? rememberedRight : preferredRight(initialLeft))
       const [onlyDiff, setOnlyDiff] = React.useState(() => rememberedCompare.onlyDiff === true)
+      const [mode, setMode] = React.useState(() => rememberedCompare.mode === 'package' ? 'package' : 'row')
       const [expanded, setExpanded] = React.useState({})
       const [reload, setReload] = React.useState(0)
       const [remoteLeft, setRemoteLeft] = React.useState({ status: 'idle' })
       const [remoteRight, setRemoteRight] = React.useState({ status: 'idle' })
 
       React.useEffect(() => {
-        writeMemory({ compare: { leftId, rightId, onlyDiff, selectedId: api.selectedId } })
-      }, [leftId, rightId, onlyDiff])
+        writeMemory({ compare: { leftId, rightId, onlyDiff, mode, selectedId: api.selectedId } })
+      }, [leftId, rightId, onlyDiff, mode])
 
       React.useEffect(() => {
         const ids = new Set(choices.map((choice) => choice.id))
@@ -2880,6 +3006,9 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', style: { ...styles.buttonGhost, fontSize: 14, alignSelf: 'center' }, title: t('compareSwap'), 'aria-label': t('compareSwap'), onClick: swap }, '⇄')),
           headerCell('right', rightId, right, rightStats, setRightId)),
         h('div', { className: 'ps-cmp-toolbar' },
+          h('div', { className: 'ps-seg', role: 'group' },
+            [['row', t('compareModeRow')], ['package', t('compareModePackage')]].map(([key, label]) =>
+              h('button', { key, type: 'button', 'data-active': mode === key, onClick: () => setMode(key) }, label))),
           h('div', { className: 'ps-cmp-legend' }, legend.map(([label, color]) => h('span', { key: label, className: 'ps-legend-item' },
             h('span', { className: 'ps-legend-swatch', style: { background: color } }), label))),
           h(Help, { api, title: t('compareFieldDiff'), text: t('compareFieldDiffHint') }),
@@ -2899,14 +3028,17 @@ window.__ModuleLoader__.load({
               ? h('div', { style: styles.empty }, t('compareEmpty'))
               : items.length === 0
                 ? h('div', { style: styles.empty }, t('compareNoDiff'))
-                : h('div', { className: 'ps-cmp-body' },
-                    items.map((item) => h(CompareRow, {
-                      key: item.key,
-                      t,
-                      item,
-                      expanded: expanded[item.key] === true,
-                      onToggle: () => setExpanded({ ...expanded, [item.key]: expanded[item.key] !== true }),
-                    }))))
+                : mode === 'package'
+                  ? h('div', { className: 'ps-cmp-body' },
+                      groupDiffByPackage(items).map((group) => h(PackageDiffRow, { key: group.package || '-', t, group })))
+                  : h('div', { className: 'ps-cmp-body' },
+                      items.map((item) => h(CompareRow, {
+                        key: item.key,
+                        t,
+                        item,
+                        expanded: expanded[item.key] === true,
+                        onToggle: () => setExpanded({ ...expanded, [item.key]: expanded[item.key] !== true }),
+                      }))))
     }
 
     function StudioPage({ t, resolveText }) {
@@ -2925,6 +3057,7 @@ window.__ModuleLoader__.load({
       const [view, setView] = React.useState(() => memoryOneOf(remembered.view, MEMORY_VIEWS, 'structure'))
       const [tab, setTab] = React.useState(() => memoryOneOf(remembered.tab, MEMORY_TABS, 'compose'))
       const [menuOpen, setMenuOpen] = React.useState(false)
+      const [healthOpen, setHealthOpen] = React.useState(false)
       const [saving, setSaving] = React.useState(false)
       const [notice, setNotice] = React.useState(null)
       const [status, setStatus] = React.useState(() => warm === null ? { phase: 'loading', message: '' } : { phase: 'ready', message: '' })
@@ -3037,6 +3170,12 @@ window.__ModuleLoader__.load({
 
       const builtinPresets = React.useMemo(() => (state?.presets ?? []).filter((preset) => preset.kind === 'builtin'), [state])
       const otherPresets = React.useMemo(() => (state?.presets ?? []).filter((preset) => preset.kind !== 'builtin'), [state])
+      const health = state?.health ?? null
+      // Health is a separate channel on purpose: a red dot in the list, details
+      // only in the report. Folding it into the preset chips would undo the
+      // two-dimension model those chips just established.
+      const healthOf = (id) => (health?.entries ?? []).find((entry) => entry.id === id) ?? null
+      const healthErrorsOf = (id) => (healthOf(id)?.issues ?? []).filter((issue) => issue.severity === 'error').length
 
       /**
        * Seed a draft entry from the Host row before the first edit, so a preset
@@ -3507,6 +3646,7 @@ window.__ModuleLoader__.load({
         resolveText,
         inactiveModules, inactiveUsage, activeRowIds, conflictUsage,
         view, tab, menuOpen, collapsed, configEditorId, isolateEditorId, selectedGroupId, warnings, baseRevision,
+        health, healthOf, healthErrorsOf, healthOpen, setHealthOpen,
         loadRowReference,
         builtinPresets, otherPresets, page, presetChoices, dataVersion,
         setMenuOpen, setView, setTab, setNotice, setPage, localPreset, loadPresetRows,
@@ -3550,6 +3690,16 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ps-actions' },
             state?.profile?.name ? h('span', { className: 'ps-profile', style: styles.profileChip }, h('span', { style: styles.profileDot }), 'profile: ' + state.profile.name) : null,
             state?.hmr === false ? h('span', { style: styles.badgeWarn }, 'HMR off') : null,
+            health !== null
+              ? h('button', {
+                  type: 'button', 'aria-label': t('healthCheck'), title: t('healthTitle'),
+                  style: {
+                    ...styles.button, display: 'inline-flex', alignItems: 'center', gap: 5,
+                    ...(health.errors > 0 ? { borderColor: 'color-mix(in srgb, var(--ps-danger) 45%, transparent)' } : {}),
+                  },
+                  onClick: () => setHealthOpen(!healthOpen),
+                }, t('healthCheck'), health.errors > 0 ? h('span', { style: styles.badgeError }, health.errors) : null)
+              : null,
             page === 'standard'
               ? h('button', {
                   type: 'button', 'aria-label': t('drawerToggle'), 'aria-pressed': drawerOpen,
@@ -3578,6 +3728,33 @@ window.__ModuleLoader__.load({
               ? h('div', { className: 'ps-banner-warn', role: 'status', style: { ...styles.inactiveWarnBox, margin: '0 12px 8px', alignItems: 'center' } },
                   h('span', { style: { flex: '1 1 auto' } }, t('blockLegacy')))
               : null,
+        healthOpen && health !== null
+          ? h('div', { className: 'ps-health', role: 'status', style: { ...styles.card, margin: '0 12px 10px', gap: 8 } },
+              h('div', { style: styles.toolbar },
+                h('span', { style: { fontWeight: 650 } }, t('healthTitle')),
+                health.presets === 0
+                  ? h('span', { style: styles.badge }, t('healthAllGood'))
+                  : h('span', { style: styles.badgeWarnYellow }, t('healthSummary', { presets: health.presets, errors: health.errors, warnings: health.warnings })),
+                h('span', { style: { flex: '1 1 auto' } }),
+                h('button', { type: 'button', style: styles.buttonGhost, onClick: () => setHealthOpen(false) }, t('healthClose'))),
+              health.presets === 0
+                ? h('div', { style: styles.muted }, t('healthChecked', { n: health.checked }))
+                : health.entries.filter((entry) => entry.issues.length > 0).map((entry) => h('div', { key: entry.id, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+                    h('button', {
+                      type: 'button',
+                      style: { ...styles.buttonGhost, alignSelf: 'flex-start', fontWeight: 600, fontSize: 12 },
+                      onClick: () => { setSelectedId(entry.id); setPage('standard'); setHealthOpen(false) },
+                    }, entry.name, ' ', h('code', { style: styles.code }, entry.id)),
+                    entry.issues.map((issue, index) => h('div', {
+                      key: entry.id + '-' + index,
+                      style: {
+                        display: 'flex', alignItems: 'baseline', gap: 6, fontSize: 11.5, lineHeight: 1.5,
+                        color: issue.severity === 'error'
+                          ? 'color-mix(in srgb, var(--ps-danger) 75%, currentColor)'
+                          : 'color-mix(in srgb, var(--ps-warn) 72%, currentColor)',
+                      },
+                    }, h('span', { style: { ...styles.dot, width: 5, height: 5 } }), healthIssueText(t, issue))))))
+          : null,
         h('div', { style: styles.body },
           page === 'standard'
             ? h(React.Fragment, null,

@@ -228,6 +228,28 @@ try {
   const widthRestored = await editorWidth()
   expect('the drawer comes back', Math.abs(widthRestored - widthWithDrawer) <= 1, { widthWithDrawer, widthRestored })
 
+  // 健康检查：报告要能打开，且一个全新 profile 不应有引用问题——有就说明
+  // 模块存在性判断误报，必须在发布前修掉。
+  const healthOpened = await page.evaluate(() => {
+    const button = document.querySelector('button[aria-label="检查"]')
+    if (!button) return false
+    button.click()
+    return true
+  })
+  expect('the health check opens a report', healthOpened)
+  await wait(500)
+  const healthText = await page.evaluate(() => document.querySelector('.ps-health')?.innerText ?? '')
+  expect('a fresh profile reports no health problems', healthText.includes('没有发现问题'), healthText.slice(0, 300))
+  const healthClosed = await page.evaluate(() => {
+    const button = [...document.querySelectorAll('.ps-health button')]
+      .find((node) => (node.textContent || '').trim() === '关闭')
+    if (!button) return false
+    button.click()
+    return true
+  })
+  expect('the health report can be closed', healthClosed)
+  await wait(300)
+
   // A freshly created preset is the editable baseline: the simple page edits any
   // preset in place now, and only an unsaved preset exposes an editable ID.
   await page.click('css=.ps-new')
@@ -301,6 +323,35 @@ try {
     expanded: document.querySelector('.ps-cmp-diffbar')?.getAttribute('aria-expanded'),
     fields: document.querySelectorAll('.ps-cmp-field').length,
   }))
+  // 按包视图回答的是「换过去之后，哪个包多/少了行」，不需要先认 row id。
+  const packageMode = await page.evaluate(() => {
+    const button = [...document.querySelectorAll('.ps-cmp-toolbar .ps-seg button')]
+      .find((node) => (node.textContent || '').trim() === '按包')
+    if (!button) return false
+    button.click()
+    return true
+  })
+  expect('the compare page offers a by-package view', packageMode)
+  await wait(600)
+  const packageGroups = await page.evaluate(() => document.querySelectorAll('.ps-cmp-pkg').length)
+  expect('the by-package view groups rows per package', packageGroups > 0, packageGroups)
+  const packageExpanded = await page.evaluate(() => {
+    const head = document.querySelector('.ps-cmp-pkg-head')
+    if (!head) return false
+    head.click()
+    return true
+  })
+  expect('a package expands to its rows', packageExpanded)
+  await wait(400)
+  expect('the expanded package lists its rows',
+    await page.evaluate(() => document.querySelectorAll('.ps-cmp-pkg-row').length > 0))
+  // 后续断言仍按 row-id 视图进行。
+  await page.evaluate(() => {
+    const button = [...document.querySelectorAll('.ps-cmp-toolbar .ps-seg button')]
+      .find((node) => (node.textContent || '').trim() === '按行')
+    if (button) button.click()
+  })
+  await wait(400)
   expect('diffbar expands to field values', expanded.expanded === 'true' && expanded.fields > 0, expanded)
   await capture('compare')
 

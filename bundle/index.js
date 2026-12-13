@@ -30,6 +30,8 @@ import {
   validatePresets,
 } from './lib/patch.mjs'
 import { deleteModeOf, duplicateDeclaration, readBuiltInPreset, readRegistryDocument, shippedPresetIds } from './lib/presets.mjs'
+import { healthSummary, leafRows, presetDrift } from './lib/health.mjs'
+import { modulePackageOf } from './lib/diff.mjs'
 import { emitListItem, parseYaml } from './lib/yaml.mjs'
 
 export const name = 'dsh-preset-builder'
@@ -633,6 +635,86 @@ function liveTombstones(ctx, model) {
   return model.tombstones.filter((rowId) => ids.has(rowId))
 }
 
+/**
+ * Reference health for every preset in the roster.
+ *
+ * Deliberately narrow: a row whose package is gone or is not a plugin, a preset
+ * the Loader never registered, a duplicate declaration, and — for a built-in
+ * preset this profile overrides — rows the shipped preset gained or dropped.
+ * Nothing here judges a preset's design, and a hand-made copy of a built-in is a
+ * legitimate snapshot rather than a defect, so copies are not compared.
+ */
+async function buildHealth(ctx, presets, presetDir, mountedModules = new Set()) {
+  const manifestCache = new Map()
+  /**
+   * Resolve the row's module the way the Loader does. Subpath specifiers such as
+   * `@deepseek-ai/dsh-plugin-manager/tools` are normal rows, so the package
+   * manifest is only consulted when the module itself will not resolve — a
+   * package that exists without a root entry (CLI bins, build payloads) is a
+   * real "not a plugin", while anything else unresolved is simply missing.
+   */
+  const stateOf = async (name) => {
+    if (manifestCache.has(name)) return manifestCache.get(name)
+    let state = 'ok'
+    // A module the Loader has mounted right now exists by definition, whatever
+    // its exports map looks like; this also keeps subpath rows such as
+    // `@deepseek-ai/dsh-plugin-manager/tools` from being called missing.
+    if (mountedModules.has(name)) {
+      manifestCache.set(name, state)
+      return state
+    }
+    try {
+      if (resolveModuleUrl(name, patchPathOf(ctx)) === null) {
+        const manifest = await packageManifest(ctx, modulePackageOf(name))
+        state = manifest !== null && !hasRootEntry(manifest) ? 'not-a-plugin' : 'missing'
+      }
+    } catch {
+      state = 'unreadable'
+    }
+    manifestCache.set(name, state)
+    return state
+  }
+  const entries = []
+  for (const preset of presets) {
+    const issues = []
+    if (preset.conflict !== undefined) {
+      issues.push({ severity: 'error', code: 'conflict', ids: Array.isArray(preset.conflict.rowIds) ? preset.conflict.rowIds : [] })
+    }
+    if (typeof preset.broken === 'string' && preset.broken.length > 0) {
+      issues.push({ severity: 'error', code: 'not-registered', detail: preset.broken })
+    }
+    const reported = new Set()
+    for (const row of leafRows(preset.plugins)) {
+      if (row.name.length === 0 || row.name.startsWith('cordis:')) continue
+      if (reported.has(row.name)) continue
+      const state = await stateOf(row.name)
+      if (state === 'ok') continue
+      reported.add(row.name)
+      issues.push({ severity: 'error', code: state, module: row.name, rowId: row.id })
+    }
+    if (preset.kind === 'builtin' && preset.overridden === true) {
+      try {
+        const shipped = await readBuiltInPreset(preset.id, presetDir)
+        if (shipped !== null && Array.isArray(shipped.plugins)) {
+          const drift = presetDrift(shipped.plugins, preset.plugins)
+          if (drift.added.length > 0) issues.push({ severity: 'warn', code: 'builtin-added', ids: drift.added })
+          if (drift.removed.length > 0) issues.push({ severity: 'warn', code: 'builtin-removed', ids: drift.removed })
+        }
+      } catch {
+        // An unreadable shipped preset leaves nothing to compare against.
+      }
+    }
+    entries.push({
+      id: preset.id,
+      name: typeof preset.name === 'string' && preset.name.length > 0 ? preset.name : preset.id,
+      kind: preset.kind,
+      managed: preset.managed === true,
+      issues,
+    })
+  }
+  return { entries, ...healthSummary(entries) }
+}
+
 async function buildState(ctx, config) {
   const path = ctx.get('profileContext')?.patchPath
   const text = typeof path === 'string' && path.length > 0 ? await readPatch(path) : '[]\n'
@@ -738,6 +820,13 @@ async function buildState(ctx, config) {
     if (Array.isArray(declaration.config?.plugins)) presetTrees.push(declaration.config.plugins)
   }
   addPresetOnlyPackages(ctx, inventory.packages, presetTrees)
+  const mountedModules = new Set()
+  for (const pkg of inventory.packages) {
+    for (const row of pkg.rows) {
+      if (row.source === 'global') mountedModules.add(row.moduleName)
+    }
+  }
+  const health = await buildHealth(ctx, presets, presetDir, mountedModules)
   return {
     ok: true,
     profile: profileFacts(ctx),
@@ -766,6 +855,7 @@ async function buildState(ctx, config) {
     packages: inventory.packages,
     rowCount: inventory.rows,
     inactiveRows,
+    health,
   }
 }
 

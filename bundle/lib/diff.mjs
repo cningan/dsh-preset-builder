@@ -226,3 +226,51 @@ export function diffPresetRows(leftRows, rightRows) {
   }
   return { items, summary }
 }
+
+/**
+ * Package part of a module specifier: `@scope/name/deep/path` → `@scope/name`,
+ * `name/deep/path` → `name`. Empty input stays empty so the caller can label it.
+ */
+export function modulePackageOf(name) {
+  if (typeof name !== 'string' || name.length === 0) return ''
+  if (name.startsWith('@')) {
+    const parts = name.split('/')
+    return parts.length >= 2 ? parts[0] + '/' + parts[1] : name
+  }
+  return name.split('/')[0]
+}
+
+/**
+ * Regroup compared rows by the package they come from, which is the question a
+ * reader actually asks: switching to this preset, which packages gain or lose
+ * rows, and which rows change? Row-id alignment stays the advanced view.
+ *
+ * Ordering: packages with the most differences first, then by name, so the
+ * answer starts with the package that moved.
+ */
+export function groupDiffByPackage(items) {
+  const groups = new Map()
+  for (const item of items) {
+    const pkg = modulePackageOf(item.name)
+    let group = groups.get(pkg)
+    if (group === undefined) {
+      group = {
+        package: pkg,
+        items: [],
+        onlyLeft: 0, onlyRight: 0, state: 0, config: 0, path: 0, same: 0,
+      }
+      groups.set(pkg, group)
+    }
+    group.items.push(item)
+    if (item.status === 'only-left') group.onlyLeft += 1
+    else if (item.status === 'only-right') group.onlyRight += 1
+    else if (item.status === 'state') group.state += 1
+    else if (item.status === 'config') group.config += 1
+    else if (item.status === 'path') group.path += 1
+    else group.same += 1
+  }
+  const diffCount = (group) => group.onlyLeft + group.onlyRight + group.state + group.config + group.path
+  return [...groups.values()]
+    .map((group) => ({ ...group, changed: diffCount(group) }))
+    .sort((left, right) => right.changed - left.changed || left.package.localeCompare(right.package))
+}
