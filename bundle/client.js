@@ -56,7 +56,8 @@ window.__ModuleLoader__.load({
       lockedHint: '已锁定：预设工坊不会修改或删除它。解锁后可继续管理。',
       foreignHint: '这个预设由其它插件声明。接管后，它的组合在这里可编辑，声明也会写入本 profile。',
       officialHint: '内置预设与自建预设同一套管理：保存会写入覆盖行，随时可以恢复默认。',
-      emptyPresets: '还没有自定义预设。',
+      emptyPresets: '还没有自定义预设。先新建一个，或从上面的官方预设复制。',
+      emptyCreate: '新建空白预设',
       statusLegend: '来源与状态',
       statusLegendText: '来源：自建（自己新建或复制的，不额外标注）、插件声明、已覆盖（本 profile 覆盖了别处的声明）。状态：冲突（代号与其它声明相撞，保存会被拒绝）、未保存、锁定（只读）、已禁用（声明还在但不启用）、无法挂载（Loader 没注册它，通常是行配置或模块问题）。一个预设最多显示 3 个状态标识，其余收在 +N 里。',
       drawerToggle: '包抽屉',
@@ -115,7 +116,9 @@ window.__ModuleLoader__.load({
       collectUsable: '收录可用行',
       collectNone: '该包没有可收录的行（都已在 Host 启用，或只是条件行）。',
       conditionalHint: '条件行由 Host 按平台、环境变量或 profile 状态决定是否挂载；收进预设可能重复挂载，因此不提供收录。',
-      filteredHint: '已隐藏当前预设已声明的行。',
+      filteredHint: '已声明的行会从可收录列表移出；整个包都收录后，包会出现在下面的「已收录」分组。',
+      collectedSection: '已收录',
+      collectedHint: '这个包的每一行都在当前预设里，所以不再提供收录动作。到「结构」视图可以看它们的位置，并调整启停与配置。',
       alreadyDeclared: '这些行已经在当前预设里了。',
       emptyPackages: '没有匹配的包。',
       rows: '行',
@@ -194,10 +197,10 @@ window.__ModuleLoader__.load({
       noEditablePreset: '请先选择一个可编辑的预设（官方预设与锁定预设不可收录）。',
       stalePackage: '包未安装',
       duplicateRow: '行 id 重复',
-      pageSimple: '简易',
+      pageSimple: '快速设置',
       pageStandard: '标准',
       pageCompare: '对比',
-      simpleSubtitle: '轻量配置：名称、ID、描述与人设。',
+      simpleSubtitle: '轻量编辑：名称、ID、描述与人设，改完保存即可。',
       compareSubtitle: '左右并排两个预设，按 Loader 行 id 对齐，查看声明、启停与字段级配置差异。',
       compareTitle: '预设对比',
       comparePickA: '预设 A',
@@ -226,7 +229,7 @@ window.__ModuleLoader__.load({
       compareNoDiff: '没有差异。',
       compareHelp: '按 Loader 行 id 对齐：同 id 才视为同一行。状态取有效值，组被禁用时其子行也按禁用比较；条件行单列，不与启用合并。',
       compareRules: '对齐规则',
-      simpleTitle: '简易配置',
+      simpleTitle: '快速设置',
       simpleIntro: '选一个预设，改名字、ID、描述与人设，保存即可。',
       simplePickBase: '基础预设',
       simpleReadonly: '这个预设由运行时注册，没有 Loader 声明行可以覆盖；会先复制一个副本再改。',
@@ -312,7 +315,8 @@ window.__ModuleLoader__.load({
       lockedHint: 'Locked: the workshop will not modify or delete it. Unlock to manage it again.',
       foreignHint: 'Another layer declares this preset. Adopt it to edit its composition; the declaration is then owned by this profile.',
       officialHint: 'Built-in presets are managed like any other: saving writes an override row that can be reverted.',
-      emptyPresets: 'No custom preset yet.',
+      emptyPresets: 'No custom preset yet. Create one, or copy a built-in preset above.',
+      emptyCreate: 'Create a blank preset',
       statusLegend: 'Source and state',
       statusLegendText: 'Source: created (made or copied here, not labelled), plugin-declared, overridden (this profile overrides another layer). State: conflict (the id collides with another declaration, so saving is refused), unsaved, locked (read-only), disabled (still declared but not enabled), not mounted (the Loader never registered it — usually a row or module problem). At most three state chips show at once; the rest collapse into +N.',
       drawerToggle: 'Package drawer',
@@ -371,7 +375,9 @@ window.__ModuleLoader__.load({
       collectUsable: 'Collect available rows',
       collectNone: 'No collectable rows (all active in the Host or conditional).',
       conditionalHint: 'Conditional rows (platform, environment variable or profile context) are decided by the Host; collecting them could register the same plugin twice, so they are not collectable.',
-      filteredHint: 'Rows already declared in this preset are hidden.',
+      filteredHint: 'Rows already declared in this preset leave the collectable list; a fully collected package moves to Collected below.',
+      collectedSection: 'Collected',
+      collectedHint: 'Every row of this package is already in the current preset, so it no longer offers a collect action. Use the Structure view to see where those rows sit, and to change their state or config.',
       alreadyDeclared: 'Those rows are already declared in this preset.',
       emptyPackages: 'No matching package.',
       rows: 'rows',
@@ -450,10 +456,10 @@ window.__ModuleLoader__.load({
       noEditablePreset: 'Select an editable preset first (official and locked presets cannot collect rows).',
       stalePackage: 'package not installed',
       duplicateRow: 'duplicate row id',
-      pageSimple: 'Simple',
+      pageSimple: 'Quick setup',
       pageStandard: 'Standard',
       pageCompare: 'Compare',
-      simpleSubtitle: 'Light setup: name, ID, description and persona.',
+      simpleSubtitle: 'Quick edits: name, ID, description and persona. Save when done.',
       compareSubtitle: 'Put two presets side by side, aligned by Loader row id, with state and field-level config differences.',
       compareTitle: 'Preset comparison',
       comparePickA: 'Preset A',
@@ -482,7 +488,7 @@ window.__ModuleLoader__.load({
       compareNoDiff: 'No differences.',
       compareHelp: 'Aligned by Loader row id: only the same id counts as the same row. States are effective, so a row inside a disabled group is compared as disabled; conditional rows stay separate from enabled ones.',
       compareRules: 'Alignment rules',
-      simpleTitle: 'Simple setup',
+      simpleTitle: 'Quick setup',
       simpleIntro: 'Pick a preset, then adjust its name, ID, description and persona before saving.',
       simplePickBase: 'Base preset',
       simpleReadonly: 'This runtime-registered preset has no Loader declaration row to override; a copy is created first.',
@@ -541,7 +547,8 @@ window.__ModuleLoader__.load({
       .ps-root button { transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease, transform 120ms ease, box-shadow 120ms ease; }
       .ps-root button:not(:disabled):hover { background-color: color-mix(in srgb, currentColor 8%, transparent); }
       .ps-root button:disabled { opacity: 0.45; cursor: default; }
-      .ps-root :focus-visible { outline: none; }
+      .ps-root button:focus-visible, .ps-root [role="button"]:focus-visible { outline: 2px solid color-mix(in srgb, #4f7cff 70%, transparent); outline-offset: 1px; }
+      .ps-root :focus-visible { outline-color: color-mix(in srgb, currentColor 55%, transparent); }
       .ps-root input:focus-visible, .ps-root textarea:focus-visible { outline: 2px solid color-mix(in srgb, currentColor 40%, transparent); outline-offset: 0; }
       .ps-scroll { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, currentColor 20%, transparent) transparent; }
       .ps-scroll::-webkit-scrollbar { width: 9px; height: 9px; }
@@ -673,12 +680,12 @@ window.__ModuleLoader__.load({
       iconButton: { width: 26, height: 26, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, border: `1px solid ${tone(14)}`, background: tone(5), color: 'inherit', cursor: 'pointer', padding: 0 },
       body: { display: 'flex', flex: '1 1 auto', minHeight: 0 },
       column: { display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto', scrollbarGutter: 'stable' },
-      left: { width: 248, flex: '0 0 248px', borderRight: `1px solid ${tone(10)}`, padding: '0 8px', gap: 9 },
+      left: { width: 268, flex: '0 0 268px', borderRight: `1px solid ${tone(10)}`, padding: '0 10px', gap: 9 },
       middle: { flex: '1 1 auto', padding: '0 16px', gap: 10 },
       right: { width: 332, flex: '0 0 332px', borderLeft: `1px solid ${tone(10)}`, padding: '10px 10px', gap: 8 },
-      sectionTitle: { fontSize: 10.5, letterSpacing: '0.03em', opacity: 0.55, margin: '3px 4px 1px', fontWeight: 650 },
+      sectionTitle: { fontSize: 11, letterSpacing: '0.03em', opacity: 0.6, margin: '4px 4px 2px', fontWeight: 650 },
       sectionHead: { display: 'flex', alignItems: 'center', gap: 5, margin: '4px 2px 1px' },
-      presetItem: { display: 'flex', flexDirection: 'column', gap: 2, padding: '6px 8px', borderRadius: 9, border: '1px solid transparent', background: 'transparent', color: 'inherit', textAlign: 'left', cursor: 'pointer', font: 'inherit' },
+      presetItem: { display: 'flex', flexDirection: 'column', gap: 3, padding: '7px 9px', borderRadius: 9, border: '1px solid transparent', background: 'transparent', color: 'inherit', textAlign: 'left', cursor: 'pointer', font: 'inherit' },
       presetItemActive: { background: tone(9) },
       presetTop: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 },
       presetName: { fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', minWidth: 0 },
@@ -1623,7 +1630,11 @@ window.__ModuleLoader__.load({
             h('span', { style: styles.sectionTitle }, t('custom') + ' · ' + customItems.length),
             h(Help, { api, title: t('statusLegend'), text: t('statusLegendText') }),
             h(Help, { api, title: t('custom'), text: t('helpPresetKinds') })),
-          customItems.length === 0 ? h('div', { style: styles.empty }, t('emptyPresets')) : null,
+          customItems.length === 0
+            ? h('div', { style: { ...styles.empty, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, padding: '14px 8px' } },
+                h('div', null, t('emptyPresets')),
+                h('button', { type: 'button', style: styles.buttonPrimary, onClick: () => api.createBlank() }, t('emptyCreate')))
+            : null,
           customItems.map((preset) => {
             const meta = stateById.get(preset.id)
             return h(PresetItem, {
@@ -2001,7 +2012,13 @@ window.__ModuleLoader__.load({
       const officialHost = hostManaged.filter((entry) => entry.pkg.official === true)
       const thirdInactive = inactiveUsable.filter((entry) => entry.pkg.official !== true)
       const officialInactive = inactiveUsable.filter((entry) => entry.pkg.official === true)
+      // A package whose every row is declared is not gone: it sits in the preset.
+      // Keeping it visible with a "collected" label answers the question the
+      // drawer used to raise by silently hiding it ("why can't I add this?").
+      const collectedListed = packages.filter((pkg) => pkg.rows.length > 0
+        && pkg.rows.every((row) => declared.has(row.moduleName)))
       const empty = usable.length === 0 && officialHost.length === 0 && inactiveUsable.length === 0
+        && collectedListed.length === 0
       const section = { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }
       const activeOpen = showActive || query.trim().length > 0
       const sectionHead = (label, count, helpTitle, helpText) => h('div', { style: styles.sectionHead },
@@ -2066,6 +2083,16 @@ window.__ModuleLoader__.load({
                         }, (activeOpen ? '▾ ' : '▸ ') + t('hostActiveSection') + ' · ' + officialHost.length),
                         h(Help, { api, title: t('hostActiveSection'), text: t('hostActiveHint') })),
                       activeOpen ? officialHost.map((entry) => h(PackageCard, { key: 'host:' + entry.pkg.name, api, pkg: entry.pkg, rows: entry.rows })) : null)
+                  : null,
+                collectedListed.length > 0
+                  ? h('div', { style: section },
+                      sectionHead(t('collectedSection'), collectedListed.length, t('collectedSection'), t('collectedHint')),
+                      collectedListed.map((pkg) => h('div', { key: 'collected:' + pkg.name, style: { ...styles.packageCard, opacity: 0.75 } },
+                        h('div', { style: styles.packageHead },
+                          h('div', { style: styles.pkgBody },
+                            h('span', { style: { ...styles.packageTitle, cursor: 'default' } }, api.resolveText(pkg.titles) ?? pkg.title ?? pkg.name),
+                            h('code', { style: styles.packageModule }, pkg.name)),
+                          h('span', { style: styles.badge }, t('collectedSection'))))))
                   : null)))
     }
 
@@ -2231,7 +2258,11 @@ window.__ModuleLoader__.load({
     function Editor({ api }) {
       const t = api.t
       const preset = api.selected
-      if (preset === null) return h('div', { style: styles.empty }, t('emptyComposition'))
+      if (preset === null) {
+        return h('div', { style: { ...styles.empty, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 9, padding: '44px 10px' } },
+          h('div', null, t('emptyComposition')),
+          h('button', { type: 'button', style: styles.buttonPrimary, onClick: () => api.createBlank() }, t('emptyCreate')))
+      }
       const kind = preset.kind ?? 'created'
       const locked = preset.locked === true
       const disabled = preset.disabled === true
