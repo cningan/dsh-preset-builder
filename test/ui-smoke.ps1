@@ -125,18 +125,62 @@ try {
   Write-Host 'If ego-browser could not connect, run this from a full-access shell (see test/ui-smoke.md).' -ForegroundColor Yellow
   throw
 } finally {
-  if ($server -ne $null -and -not $server.HasExited) {
-    Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
-  }
-  Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | ForEach-Object {
-    $owner = Get-CimInstance Win32_Process -Filter "ProcessId = $($_.OwningProcess)" -ErrorAction SilentlyContinue
-    if ($owner -ne $null -and $owner.CommandLine -like "*--port $Port*") {
-      Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue
+  # Cleanup is best-effort: a just-stopped DSH child may still hold the
+  # redirected log files open for a moment. Never let that turn a passed (or
+  # genuinely failed) test into a cleanup exception.
+  try {
+    if ($server -ne $null) {
+      $exited = $true
+      try { $exited = $server.HasExited } catch { $exited = $true }
+      if (-not $exited) {
+        Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+      }
+      Wait-Process -Id $server.Id -Timeout 5 -ErrorAction SilentlyContinue
     }
+    if ($Port -gt 0) {
+      $stoppedOwners = @()
+      $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+      foreach ($listener in $listeners) {
+        $ownerId = $listener.OwningProcess
+        $owner = Get-CimInstance Win32_Process -Filter "ProcessId = $ownerId" -ErrorAction SilentlyContinue
+        if ($owner -ne $null -and $owner.CommandLine -like "*--port $Port*") {
+          Stop-Process -Id $ownerId -Force -ErrorAction SilentlyContinue
+          $stoppedOwners += [int]$ownerId
+        }
+      }
+      if ($stoppedOwners.Count -gt 0) {
+        $stoppedOwners = @($stoppedOwners | Select-Object -Unique)
+        foreach ($ownerId in $stoppedOwners) {
+          Wait-Process -Id $ownerId -Timeout 5 -ErrorAction SilentlyContinue
+        }
+        # Let the OS release inherited handles before the directory is removed.
+        Start-Sleep -Milliseconds 200
+      }
+    }
+  } catch {
+    # Process/port cleanup must not mask the test outcome.
   }
   if ($oldHome -eq $null) { Remove-Item Env:DSH_HOME -ErrorAction SilentlyContinue } else { $env:DSH_HOME = $oldHome }
   if ($oldUrl -eq $null) { Remove-Item Env:UI_SMOKE_URL -ErrorAction SilentlyContinue } else { $env:UI_SMOKE_URL = $oldUrl }
   if ($oldOut -eq $null) { Remove-Item Env:UI_SMOKE_OUT -ErrorAction SilentlyContinue } else { $env:UI_SMOKE_OUT = $oldOut }
-  if (-not $Keep -and (Test-Path $temp)) { Remove-Item -Recurse -Force $temp }
+  if (-not $Keep -and (Test-Path $temp)) {
+    $cleanupError = $null
+    for ($attempt = 0; $attempt -lt 20 -and (Test-Path $temp); $attempt += 1) {
+      try {
+        Remove-Item -Recurse -Force $temp -ErrorAction Stop
+        $cleanupError = $null
+      } catch {
+        # IOException (file still in use) / UnauthorizedAccessException: retry
+        # briefly while the stopped server releases its redirected logs.
+        $cleanupError = $_
+      }
+      if (Test-Path $temp) { Start-Sleep -Milliseconds 200 }
+    }
+    if (Test-Path $temp) {
+      $detail = ''
+      if ($cleanupError -ne $null) { $detail = ' Last error: ' + $cleanupError.Exception.Message }
+      Write-Warning "Could not remove temporary directory $temp after 20 attempts.$detail"
+    }
+  }
   elseif ($Keep -and (Test-Path $temp)) { Write-Host "Kept test artifacts in $temp." }
 }
