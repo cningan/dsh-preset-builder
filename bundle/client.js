@@ -937,7 +937,8 @@ window.__ModuleLoader__.load({
       .ps-cmp-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; line-height: 1.45; color: var(--dsw-alias-label-secondary); }
       .ps-cmp-swap { align-self: center; justify-self: center; color: var(--dsw-alias-label-secondary); }
       .ps-cmp-toolbar { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; padding: 2px 2px; min-width: 0; }
-      .ps-cmp-legend { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; font-size: 11.5px; line-height: 1.5; color: var(--dsw-alias-label-secondary); }
+      .ps-cmp-legend { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; flex: 0 1 auto; min-width: 0; max-width: 100%; font-size: 11.5px; line-height: 1.5; color: var(--dsw-alias-label-secondary); }
+      .ps-cmp-toolbar-meta { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px; flex: 0 0 auto; min-width: 0; max-width: 100%; margin-left: auto; }
       .ps-legend-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
       .ps-legend-swatch { width: 9px; height: 9px; border-radius: 3px; border: 1px solid var(--dsw-alias-border-l2); flex: 0 0 auto; }
       .ps-cmp-count, .ps-cmp-self { font-size: 11.5px; color: var(--dsw-alias-label-tertiary); }
@@ -2969,7 +2970,7 @@ window.__ModuleLoader__.load({
           working !== null
             ? h('div', { className: 'ps-simple-status' },
                 h('span', { className: 'ps-state-dot', 'data-state': 'enabled' }),
-                h('span', null, t('simpleEditing') + ' · ' + (working.name || working.id)))
+                h('span', null, t('simpleEditing') + ' · ' + presetLabel(working, api.resolveText)))
             : null),
         working === null
           ? (base === null ? h('div', { className: 'ps-empty' }, t('simpleEmpty')) : null)
@@ -2981,6 +2982,7 @@ window.__ModuleLoader__.load({
                     id: 'ps-simple-name',
                     className: 'ps-input ps-simple-input',
                     value: String(working.name ?? ''),
+                    placeholder: presetLabel(working, api.resolveText),
                     disabled: !editable,
                     onChange: (event) => api.updatePreset(working.id, { name: event.target.value }),
                   }))),
@@ -3336,12 +3338,12 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ps-cmp-legend' }, legend.map(([label, color]) => h('span', { key: label, className: 'ps-legend-item' },
             h('span', { className: 'ps-legend-swatch', style: { background: color } }), label))),
           h(Help, { api, title: t('compareFieldDiff'), text: t('compareFieldDiffHint') }),
-          h('span', { className: 'ps-grow' }),
-          compare !== null ? h('span', { className: 'ps-muted ps-cmp-count' }, t('compareDiffCount', { count: totalDiff })) : null,
-          h('label', { className: 'ps-panel-toggle ps-cmp-onlydiff' },
-            h('input', { type: 'checkbox', checked: onlyDiff, onChange: (event) => setOnlyDiff(event.target.checked) }),
-            t('compareOnlyDiff')),
-          h('button', { type: 'button', className: 'ps-btn ps-btn-ghost ps-btn-sm', onClick: () => { api.clearCompareCache?.(); setReload(reload + 1) } }, t('refresh'))),
+          h('div', { className: 'ps-cmp-toolbar-meta' },
+            compare !== null ? h('span', { className: 'ps-muted ps-cmp-count' }, t('compareDiffCount', { count: totalDiff })) : null,
+            h('label', { className: 'ps-panel-toggle ps-cmp-onlydiff' },
+              h('input', { type: 'checkbox', checked: onlyDiff, onChange: (event) => setOnlyDiff(event.target.checked) }),
+              t('compareOnlyDiff')),
+            h('button', { type: 'button', className: 'ps-btn ps-btn-ghost ps-btn-sm', onClick: () => { api.clearCompareCache?.(); setReload(reload + 1) } }, t('refresh')))),
         leftId === rightId ? h('div', { className: 'ps-muted ps-cmp-self' }, t('compareSelf')) : null,
         problems,
         left.status === 'loading' || right.status === 'loading' || left.status === 'idle' || right.status === 'idle'
