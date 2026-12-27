@@ -1,5 +1,21 @@
 # 变更记录
 
+## 0.11.1 — 冲突判据对齐 DSH 0.4 作用域：官方内置预设不再误报 Host 冲突
+
+- **问题（误报）**：官方内置 `chat` 预设声明了 `- id: tool-registry-native, name: '@deepseek-ai/dsh-tool-registry-native', config: { allow: [web_search, web_fetch] }`，而 Host 当前启用了同 row id、同模块的 `include:tool-registry-native` 行。工坊旧的「Host 冲突」启发式把「预设行与 Host 已启用行同 Loader row id」当成重复注册，于是选中官方 `chat` 时把 `tool-registry-native` 行标红（红色框 + 「Host 冲突」徽标），而官方语义下这是合法的作用域用法。
+- **官方语义（DSH 0.4.0-rc.1 `app.asar` 源码核验）**：
+  - `@deepseek-ai/dsh-agent-preset-registry/src/mount.ts`：每个 preset revision 创建独立的 `PresetTree`（内存 Loader 树）与 registry-owned scope；预设不是挂进 Host 装载树的同一层。
+  - `@deepseek-ai/dsh-tools`：`ctx.tools.setRoot()` 在调用 scope 安装根工具注册表；**Agents use the nearest root, and each scope allows one**；同一 scope 已有 live root 时再 `setRoot()` 抛 `Only one root tool registry may be installed in each scope`。
+  - `@deepseek-ai/dsh-tool-registry-native`：原生根工具注册表，模型直接逐个调用工具；`config.allow` 限制可声明/调用的工具名（`chat` 用它把工具收窄为 `web_search` / `web_fetch`）。`@deepseek-ai/dsh-tool-registry-ptc`：PTC 根，模型通过 `run_code` 程序调用工具，需要宿主提供 `systemPrompt` / `ptcRuntime` / `workingDirectory`。
+  - 行 id 只需在同一组合（同一 Loader 树 / scope）内唯一；跨 Host / 预设的同 row id 或同模块不是冲突，Agent 使用最近作用域的根。
+- **真正会冲突/失败的情形**：① 同一预设（同一 scope）启用两个根工具注册表（native + PTC）→ `setRoot()` 报错；② 同一预设内重复 Loader row id；③ 同一预设 id 被多层声明 → `Duplicate agent preset`；④ 预设行提供服务提供者但泄漏到 Host 根 realm（未 isolate）→ 官方激活审计 `Preset services require isolate realms`；⑤ 同一作用域内两个不同定义注册同一工具名 → `INVALID_TOOL_COMPOSITION`。跨 Host/预设同 row id 或同模块不是冲突。
+- **删除旧判据**：`bundle/lib/rules.mjs` 的 `conflictUsage`（服务端 golden contract 与客户端同步副本）及 `api.activeRowIds` 删除；行级 `hostConflict` 红边、「Host 冲突」徽标、编辑器红色 Host 同 id 警告框一并移除。
+- **新的根注册表检查**：`bundle/lib/rules.mjs` 导出 `ROOT_REGISTRY_MODULES`（native / PTC 两个模块名）与 `rootRegistryConflicts(preset)`，客户端保留同步副本。同一预设启用多个根工具注册表时，编辑器显示红色框「同一预设启用了 N 个根工具注册表（tool-registry-native / tool-registry-ptc）；每个作用域只允许一个根，请只保留一个。」并列出这些行的 id 与模块名。检测保守跳过静态 `disabled: true` 与条件 `disabled`（`!!js`/对象）的行及整棵组子树；嵌套在未禁用组内的多个根同样检测。
+- **保留不变**：同一预设内重复 row id 的 `duplicateRow` 提示；预设代号冲突（health `conflict` + 改代号）；保存前 `probePresets` 预挂载校验（官方诊断，服务泄漏等）；0.11.0 的清理旧预设逻辑。编辑器的红色框与「检查提示」列表会带上「同一预设启用了多个根工具注册表」。
+- **「未开 Bundle」文案改为作用域/隔离口径**：`inactiveHint`、`inactiveWarning`、`inactiveWarningShort`、`inactiveBanner`、`designHost`、`designBundle`、`designInactive`、`hostActiveHint` 等 zh/en 同步更新——启用 bundle 后这些行会在 Host 侧出现，Host 与预设是独立作用域，跨作用域通常可并存（预设取最近作用域）；若行提供服务且未 isolate，预挂载校验会拒绝。**收录规则不变**：已启用 bundle 只收静态禁用行/仅预设行，未开 bundle 可提前收录；不再声称「启用后会与 Host 重复/冲突」。
+- **测试**：`test/unit.mjs` 仍 **68 项，全部通过**（在原有测试块内扩充 `rootRegistryConflicts` 断言：单 native 根 → 空；native + PTC → 2 项；静态 disabled / 条件 disabled → 空；父组 `disabled: true` 内的根不计；未禁用组内嵌两个根 → 2 项；并断言客户端源码不再含 `api.activeRowIds`、`Host 已启用行同 id`、`Host 冲突`，且含 `rootRegistryConflicts` / `根工具注册表`）。`test/ui-smoke.mjs` 新增内置 `chat` 回归断言：选中官方 `chat` 后 `tool-registry-native` 行仍在编辑器里，页面不出现 `Host 冲突` / `Host 已启用行同 id` / `可能重复注册`，行上没有 `Host 冲突` 徽标。`bundle/` 的 `npm run check`（ESLint + 语法）通过；完整 UI 冒烟由 lead 复跑。
+- **不涉及**：旧预设兼容/自动迁移（维持 0.11.0 的明确不做），也不做自动迁移或自动改写预设内容。
+
 ## 0.11.0 — 适配 DSH 0.4；显式清理旧预设
 
 - **适配 DSH 0.4.0-rc.1**：宿主区间（0.3.0-rc.1 → 0.4.0-rc.1）的变化要点与逐项证据见 [docs/upgrade-0.4.md](docs/upgrade-0.4.md)。结论：工坊代码基本免改——内置预设名单仍从安装目录动态读取（standard / chat / ptc / minimal / cordis 五个），声明格式未变，`probePresets` 已按 `Promise<dispose>` 处理，Web 路由沿用宿主默认 `auth: 'required'`，在已认证的桌面/Web 界面内正常。要处理的是旧预设数据里的失效引用：真实 profile 的 `ptc-mini`、`cordis-ptc` 仍带 `@deepseek-ai/dsh-workflow-ptc`、`@deepseek-ai/dsh-tool-workflow`（`disabled: true`），健康检查报 `missing`，而 0.4 已移除这两个包；这是数据问题，不是插件代码回归。

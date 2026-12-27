@@ -10,14 +10,14 @@ _Avoid_: 会话模式、权限预设、配置模板
 **预设声明（preset declaration）**：组合树中的一条 `@deepseek-ai/dsh-agent-preset` 行，字段为 `id`、`name`、`description`、`order`、`plugins`。
 _Avoid_: 预设文件、预设目录
 
-**官方预设（official preset）**：随 DSH 安装包声明的四个内置预设（Minimal、Standard、PTC、Creator），没有 `name` 字段，显示名由界面文案提供；对本插件永久只读。
+**官方预设（official preset）**：随 DSH 安装包声明的内置预设（当前为 Standard、Chat、PTC、Minimal、Creator），显示名由界面文案提供；在工坊里可直接编辑（保存为覆盖行）或恢复默认，内置名单从安装目录动态读取。
 _Avoid_: 内置预设、系统预设
 
 **自定义预设（custom preset）**：除官方四个以外的一切预设——无论由本插件创建、用户手写，还是其它插件包声明。默认由本插件管理，可被锁定。
 
 **已托管预设（managed preset）**：托管块内有创建条目或覆盖条目的自定义预设；可直接编辑组合与元数据。
 
-**外部预设（foreign preset）**：由其它补丁层声明、托管块内尚无对应条目的自定义预设；只读，可接管。
+**外部预设（foreign preset）**：由其它补丁层声明、托管块内尚无对应条目的自定义预设；可在工坊中直接编辑，保存时按原 Loader 行 id 写覆盖行（旧流程称为接管）。
 
 **接管（adopt）**：按外部预设原有的 loader 行 id 写一条覆盖声明，把它的组合纳入本插件的托管块。
 
@@ -29,20 +29,29 @@ _Avoid_: 删除标记、备份
 **插件行（plugin entry）**：预设组合中的一个组成项，`name` 指向提供能力的包，可携带 `config` 与 `disabled`。
 _Avoid_: 插件、工具（行不一定注册模型工具）
 
-**Host 行（Host row）**：在 profile 装载树（Host 作用域）中挂载的插件行；与预设行是两份独立实例，同名服务或工具两边都启用会重复注册。
+**Host 行（Host row）**：在 profile 装载树（Host 作用域）中挂载的插件行；与预设行分属不同作用域，跨作用域同名、同 row id 或同模块不构成冲突。若预设行提供服务提供者但未 `isolate`，会泄漏到 Host 根 realm。
 _Avoid_: 全局插件、系统插件
 
-**预设行（preset row）**：预设在会话作用域内挂载的插件行；由 `config.plugins` 声明，随预设启用。
+**预设行（preset row）**：预设在自身作用域（预设 scope）内挂载的插件行；由 `config.plugins` 声明，随预设启用。
 _Avoid_: 会话插件
 
-**可收录行（collectable row）**：已启用 bundle 中当前被**静态禁用**（`disabled: true`）或仅预设提供的行；未启用 bundle 中非条件行也列为可提前收录，但归入「未开 Bundle」组并带冲突警告。条件行不算；收录后默认在预设内启用。
+**可收录行（collectable row）**：已启用 bundle 中当前被**静态禁用**（`disabled: true`）或仅预设提供的行；未启用 bundle 中非条件行也列为可提前收录，但归入「未开 Bundle」组并带作用域/未开 Bundle 提醒。条件行不算；收录后默认在预设内启用。
 _Avoid_: 可用行、空闲插件
 
-**未启用 bundle（inactive bundle）**：已安装为 profile 直接依赖、声明了 `dsh.bundle.patch`，但不在 `dsh.profile.bundles` 列表里的 bundle。它的行现在不被 Host 挂载，工坊单独分组并允许提前收录；启用该 bundle 后可能与预设重复，需用户先启用并确认行状态。它不是「仅预设包」。
+**未启用 bundle（inactive bundle）**：已安装为 profile 直接依赖、声明了 `dsh.bundle.patch`，但不在 `dsh.profile.bundles` 列表里的 bundle。它的行现在不被 Host 挂载，工坊单独分组并允许提前收录；启用该 bundle 后这些行会在 Host 侧出现，Host 与预设是独立作用域，通常可并存（预设取最近作用域），服务提供者需 `isolate`。它不是「仅预设包」。
 _Avoid_: 未安装插件、禁用插件
 
 **未开 Bundle 行（off-bundle row）**：来自未启用 bundle 的补丁行。标 `bundleActive: false`，并带 `bundleName` 与 `bundleEnabled`（在该 bundle 内是否启用）；可以提前收录，条件行除外。
 _Avoid_: 禁用插件、未安装插件
+
+**根工具注册表（root tool registry）**：安装在某个作用域、决定该作用域内 Agent 如何调用工具的一等插件行；`@deepseek-ai/dsh-tool-registry-native` 让模型直接调用工具（可用 `allow` 限制工具名），`@deepseek-ai/dsh-tool-registry-ptc` 让模型通过 `run_code` 程序调用工具。Agent 使用最近的根，每个作用域只允许一个根。
+_Avoid_: 工具注册表（泛称）、工具插件
+
+**作用域（scope）**：DSH 隔离插件注册与工具视图的上下文层级（Host、预设、Agent 各是不同 scope）；行 id 只需在同一组合/Loader 树内唯一，跨作用域同名同 id 不构成冲突。
+_Avoid_: 全局注册、命名空间
+
+**根注册表冲突（root-registry conflict）**：同一预设组合内启用了多个根工具注册表；与 Host 同名的行不算冲突。
+_Avoid_: Host 冲突、重复注册（用于跨作用域）
 
 **仅预设包（preset-only package）**：只被预设声明挂载、不在 Host 装载树里的包（如 persona）。包抽屉会从预设声明里自动发现它并标「仅预设」；「添加行」仍可手动加入任意模块。
 _Avoid_: 未安装包

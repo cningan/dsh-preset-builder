@@ -272,6 +272,31 @@ try {
   expect('the health report can be closed', healthClosed)
   await wait(300)
 
+  // 官方内置 chat 在自己的预设作用域声明 tool-registry-native，与 Host 同名行不冲突。
+  const chatClicked = await page.evaluate(() => {
+    const item = [...document.querySelectorAll('.ps-preset')]
+      .find((node) => node.querySelector('code')?.textContent?.trim() === 'chat')
+    if (!item) return false
+    item.click()
+    return true
+  })
+  expect('the built-in chat preset can be selected', chatClicked)
+  await wait(800)
+  await waitForValue(() => page.evaluate(() => [...document.querySelectorAll('.ps-row')]
+    .some((row) => row.innerText.includes('@deepseek-ai/dsh-tool-registry-native'))))
+  const chatView = await page.evaluate(() => {
+    const root = document.querySelector('.ps-root')
+    const text = root?.innerText ?? ''
+    const rows = [...document.querySelectorAll('.ps-row')].map((row) => row.innerText)
+    return {
+      hasConflictText: /Host 冲突|Host 已启用行同 id|可能重复注册/.test(text),
+      hasNativeRow: rows.some((line) => line.includes('@deepseek-ai/dsh-tool-registry-native')),
+      nativeFlagged: rows.some((line) => line.includes('@deepseek-ai/dsh-tool-registry-native') && line.includes('Host 冲突')),
+    }
+  })
+  expect('the built-in chat preset keeps its scoped tool-registry-native row without a Host conflict',
+    chatView.hasNativeRow && !chatView.hasConflictText && !chatView.nativeFlagged, chatView)
+
   // A freshly created preset is the editable baseline: the simple page edits any
   // preset in place now, and only an unsaved preset exposes an editable ID.
   await page.click('css=.ps-new')

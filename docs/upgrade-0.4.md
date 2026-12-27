@@ -94,6 +94,16 @@
 - 若失效行是 `@deepseek-ai/dsh-agent-tool-presentation` 选择器，剪除后该预设不再声明根注册表，按指南会**继承最近的根注册表**，不一定等价于原来选择的 native/ptc；需要特定模式时应手动放入 `@deepseek-ai/dsh-tool-registry-native` 或 `@deepseek-ai/dsh-tool-registry-ptc` 行。
 - 剪掉失效的 workflow/Ralph 行不会恢复已被宿主移除的能力；要委派任务请改用 subagent 等现行工具。
 
+### 4.4 0.11.1 冲突判据修正
+
+- **现象**：官方内置 `chat`（`P\dsh-web-app\presets\chat.patch.yml`）在自身预设里声明 `- id: tool-registry-native, name: '@deepseek-ai/dsh-tool-registry-native', config: { allow: [web_search, web_fetch] }`，与 Host 当前已启用的 `include:tool-registry-native` 同 row id、同模块。工坊 0.11.0 及以前的「Host 冲突」启发式把「预设行与 Host 已启用行同 Loader row id」当作重复注册，选中官方 `chat` 时把该行标红——这是误报。
+- **官方语义（0.4.0-rc.1 `app.asar`）**：
+  - `P\dsh-agent-preset-registry\src\mount.ts`：每个 preset revision 创建独立的 `PresetTree`（内存 Loader 树）与 registry-owned scope。
+  - `P\dsh-tools\README.md` / `src\index.ts`：`ctx.tools.setRoot()` 在调用 scope 安装根工具注册表；**Agents use the nearest root, and each scope allows one**；同一 scope 已有 live root 时再 `setRoot()` 抛 `Only one root tool registry may be installed in each scope`。
+  - `P\dsh-tool-registry-native\README.md`：原生根工具注册表，模型直接逐个调用工具，`config.allow` 限制可声明/调用的工具名；`P\dsh-tool-registry-ptc` 则让模型通过 `run_code` 程序调用工具，需要宿主提供 `systemPrompt` / `ptcRuntime` / `workingDirectory`。
+  - 行 id 只在同一组合（同一 Loader 树 / scope）内唯一；跨 Host/预设的同 row id / 同模块是合法的作用域用法，Agent 使用最近作用域的根。
+- **修正（0.11.1）**：删除 Host 同 row id 启发式（`conflictUsage`、`api.activeRowIds`、行级 `hostConflict` 红边/徽标/红框）；新增 `rootRegistryConflicts(preset)`，同一预设启用多个根工具注册表（native + PTC）时用红色框列出具体行（保守跳过静态/条件 disabled 行及组子树）。跨作用域同 id 不再报冲突；服务提供者泄漏到 Host 根 realm 仍由保存前 `probePresets` 预挂载校验（官方诊断 `Preset services require isolate realms`）拦截。收录规则（已启用 bundle 只收静态禁用行/仅预设行，未开 bundle 可提前收录）不变。
+
 ---
 
 ## 五、未验证 / 范围外

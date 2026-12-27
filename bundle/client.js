@@ -81,24 +81,23 @@ window.__ModuleLoader__.load({
       inactiveTag: '未开 Bundle',
       bundleEnabledTag: 'bundle 内启用',
       bundleDisabledTag: 'bundle 内禁用',
-      inactiveHint: '这些 bundle 未启用，里面的行现在不会被 Host 挂载。收录进预设后，如果以后启用该 bundle，会与 Host 重复；建议先启用 bundle，并确认这些行在 bundle 中静态禁用。',
-      inactiveBanner: '未开 Bundle 可以提前收录；启用该 bundle 后可能与 Host 重复，优先启用 bundle 处理。',
+      inactiveHint: '这些 bundle 未启用，里面的行现在不会在 Host 侧挂载。DSH 的 Host 与预设是独立作用域：启用 bundle 后这些行会在 Host 侧出现，工具/提示词按最近作用域生效；若行提供服务且未 isolate，预挂载校验会拒绝。为保持预设声明清晰，仍建议先启用 bundle 并确认行状态。',
+      inactiveBanner: '未开 Bundle 的包可以提前收录。DSH 的 Host 与预设是独立作用域，启用 bundle 后这些行会在 Host 侧出现，通常可并存（预设取最近作用域）；若行提供服务需 isolate，否则预挂载校验会拒绝。建议先启用 bundle 并确认行状态。',
       inactiveCollectNone: '该包在未开 bundle 中没有可安全收录的行（只剩条件行）。',
-      inactiveWarning: '{count} 行来自未启用的 bundle（{bundles}）；启用这些 bundle 后会与 Host 重复。建议先启用并确认行状态。',
-      inactiveWarningShort: '包含未开 Bundle 的行，启用该 bundle 前请检查冲突。',
-      conflictWarning: '{count} 行与 Host 已启用行同 id；预设再声明同一 row id 会重复注册。请从预设移出，或先禁用 Host 对应行。',
-      conflictWarningShort: '有预设行与 Host 已启用行同 id，可能重复注册。',
-      conflictHint: '按 Loader row id 匹配。同一模块用不同 row id（例如官方 Standard 的 skill-filesystem 与 Host 的 skill-filesystem-global）是 scoped 用法，不算冲突；只有同 id 才提示。',
-      conflictBadge: 'Host 冲突',
+      inactiveWarning: '{count} 行来自未启用的 bundle（{bundles}）。启用后这些行会在 Host 侧也挂载；跨作用域通常可并存（预设取最近作用域），服务提供者需 isolate，否则预挂载校验会拒绝。建议先启用并确认行状态。',
+      inactiveWarningShort: '包含未开 Bundle 的行，启用该 bundle 后请确认行状态。',
+      rootConflictWarning: '同一预设启用了 {count} 个根工具注册表（tool-registry-native / tool-registry-ptc）；每个作用域只允许一个根，请只保留一个。',
+      rootConflictShort: '同一预设启用了多个根工具注册表。',
+      rootConflictHint: 'DSH 的作用域规则：Agent 使用最近的根工具注册表，每个作用域只允许一个根。Host 的根属于 Host 作用域；预设可以在自己的作用域声明同名的根（官方内置 chat 就声明了 tool-registry-native），行 id 跨作用域相同不算冲突。',
       inactiveBadge: '未开 Bundle',
       designButton: '设计说明',
       designHelp: '工坊怎么工作',
       help: '帮助',
-      designHost: 'Host 与预设是两层：Host 已启用的行不会进入可收录，因为预设再声明会重复注册。',
-      designBundle: '未启用的 bundle 单独列为一组：它的行现在没有被 Host 挂载，可以提前收录；但以后启用该 bundle 会与 Host 重复，建议先启用并确认行状态。',
+      designHost: 'Host 与预设是两层、两个独立作用域：Host 已启用的行不进入可收录列表（工坊的可收录口径只取静态禁用行与仅预设包）。预设行即使与 Host 同 row id 或同模块也不算冲突——官方内置 chat 就在预设里声明了与 Host 同名的 tool-registry-native；Agent 使用最近作用域的根与定义。',
+      designBundle: '未启用的 bundle 单独列为一组：它的行现在不会被 Host 挂载，可以提前收录。以后启用该 bundle，这些行也会在 Host 侧出现；跨作用域通常可并存（工具/提示词取最近作用域），但若行提供服务且未 isolate，预挂载校验会拒绝。仍建议先启用并确认行状态。',
       designCollect: '已启用 bundle 里只收录静态禁用、留给预设挂载的行；未启用 bundle 的行单独分组，条件行不收录。',
       designRows: '可收录性只看行：包里还有未启用的行，就只列出并收录这些行；整包都已启用时不显示，官方和第三方一样。',
-      designInactive: '未开 Bundle 的包会标「未开 Bundle」；bundle 内启用的行还会标「bundle 内启用」，提醒启用后可能重复。',
+      designInactive: '未开 Bundle 的包会标「未开 Bundle」；bundle 内启用的行还会标「bundle 内启用」，提醒启用该 bundle 后这些行会在 Host 侧出现，请确认行状态（作用域与隔离规则见上）。',
       helpHighlight: '彩色词提示：Tool 工具、Skill 技能、Persona 人设。',
       helpCollect: '可收录：Host 已启用 bundle 里静态禁用、留给预设挂载的行。',
       helpOfficialHost: '官方 Host 行：只读，展开可看。',
@@ -111,11 +110,11 @@ window.__ModuleLoader__.load({
       presetOnlyHint: '该包只被预设使用，不在 Host 装载树里；收录后由预设挂载。',
       hostActive: 'Host 已启用',
       hostActiveSection: 'Host 管理 · 不可收录',
-      hostActiveHint: '这些包的行已由 Host 启用，或由平台/环境条件决定；收进预设可能重复挂载，因此只列出、不提供收录。',
+      hostActiveHint: '这些包的行已由 Host 启用，或由平台/环境条件决定，因此不提供收录入口（工坊沿用「只收录静态禁用行」的口径；跨作用域本身可以并存，真正的冲突由根注册表检查与保存前预挂载校验判断）。',
       conditionalRow: '条件行',
       collectUsable: '收录可用行',
       collectNone: '该包没有可收录的行（都已在 Host 启用，或只是条件行）。',
-      conditionalHint: '条件行由 Host 按平台、环境变量或 profile 状态决定是否挂载；收进预设可能重复挂载，因此不提供收录。',
+      conditionalHint: '条件行由 Host 按平台、环境变量或 profile 状态决定是否挂载，Host 侧状态无法静态确定；工坊只提供静态禁用行的收录入口，条件行只在展开的包里标记，需要时可手动「添加行」并自行确认条件。',
       filteredHint: '已声明的行会从可收录列表移出；整个包都收录后，包会出现在下面的「已收录」分组。',
       collectedSection: '已收录',
       collectedHint: '这个包的每一行都在当前预设里，所以不再提供收录动作。到「结构」视图可以看它们的位置，并调整启停与配置。',
@@ -375,24 +374,23 @@ window.__ModuleLoader__.load({
       inactiveTag: 'bundle off',
       bundleEnabledTag: 'on in bundle',
       bundleDisabledTag: 'off in bundle',
-      inactiveHint: 'These bundles are not enabled, so their rows are not mounted by the Host now. If the bundle is enabled later, a preset declaring the same rows will duplicate it; enabling the bundle first and making those rows statically disabled is preferred.',
-      inactiveBanner: 'Rows from bundles that are off can be collected early; enabling the bundle later may duplicate the Host. Prefer enabling the bundle first.',
+      inactiveHint: 'These bundles are not enabled, so their rows are not mounted by the Host now. The Host and a preset are independent scopes: after the bundle is enabled those rows also appear in the Host, and tools/prompts follow the nearest scope. A row that provides a service needs an isolate realm or pre-mount validation rejects it. Enabling the bundle first and checking the row state is still preferred for a clear preset.',
+      inactiveBanner: 'Packages from bundles that are off can still be collected early. The Host and a preset are independent scopes: enabling the bundle adds those rows to the Host too, and scoped coexistence is normally fine (the nearest scope wins). A row that provides a service needs isolate or pre-mount validation rejects it. Enabling the bundle first and checking the row state is still preferred.',
       inactiveCollectNone: 'No safe rows in this off bundle (only conditional rows).',
-      inactiveWarning: '{count} row(s) come from bundles that are off ({bundles}); enabling them will duplicate the Host. Enable them first and check the row state.',
-      inactiveWarningShort: 'Contains rows from a bundle that is off; check for conflicts before enabling it.',
-      conflictWarning: '{count} row(s) share an id with an active Host row; declaring the same row id in a preset registers it twice. Remove them from the preset, or disable the Host rows first.',
-      conflictWarningShort: 'A preset row shares an id with an active Host row and may be registered twice.',
-      conflictHint: 'Matched by Loader row id. The same module under different row ids (for example Standard\'s skill-filesystem and the Host\'s skill-filesystem-global) is a scoped use, not a conflict; only a shared id is flagged.',
-      conflictBadge: 'Host conflict',
+      inactiveWarning: '{count} row(s) come from bundles that are off ({bundles}). After enabling them those rows also mount in the Host; scoped coexistence is normally fine (presets use the nearest scope), and service providers need isolate or pre-mount validation rejects them. Enable the bundle first and check the row state.',
+      inactiveWarningShort: 'Contains rows from a bundle that is off; check the row state after enabling it.',
+      rootConflictWarning: 'This preset enables {count} root tool registries (tool-registry-native / tool-registry-ptc); each scope allows only one root — keep only one.',
+      rootConflictShort: 'This preset enables more than one root tool registry.',
+      rootConflictHint: 'DSH scoping: Agents use the nearest root tool registry and each scope allows one. The Host root lives in the Host scope; a preset may declare its own root in its scope (the built-in chat preset declares tool-registry-native), so the same row id across scopes is not a conflict.',
       inactiveBadge: 'bundle off',
       designButton: 'Design notes',
       designHelp: 'How the workshop works',
       help: 'Help',
-      designHost: 'Host and presets are two layers: rows active in the Host are not collectable, because a preset declaring them would register the same plugin twice.',
-      designBundle: 'Bundles that are off get their own groups: their rows are not mounted by the Host now and can be collected early, but enabling the bundle later duplicates the Host; enable it first and check the row state.',
+      designHost: 'Host and presets are two layers in separate scopes: rows active in the Host are not offered for collection (the workshop only collects statically disabled rows and preset-only packages). A preset row is not a conflict merely because it shares a Loader row id or module with the Host — the built-in chat preset declares tool-registry-native with the same id as the Host, and Agents use the nearest scope\'s root and definition.',
+      designBundle: 'Bundles that are off get their own groups: their rows are not mounted by the Host now and can be collected early. When the bundle is enabled later those rows also appear in the Host; scoped coexistence is normally fine (tools/prompts follow the nearest scope), but a service provider without isolate is rejected by pre-mount validation. Enabling the bundle first and checking the row state is still preferred.',
       designCollect: 'An active bundle offers only statically disabled rows left for presets; rows from an off bundle are grouped separately, and conditional rows are not collectable.',
       designRows: 'Collectability is row-level, not source-level: if a package still has inactive rows, only those rows are listed and collectable; a package whose rows are all active is not shown, for official and third-party packages alike.',
-      designInactive: 'Packages from a bundle that is off are marked "bundle off"; rows that would be active inside that bundle are marked "on in bundle", warning about duplication if it is enabled.',
+      designInactive: 'Packages from a bundle that is off are marked "bundle off"; rows that would be active inside that bundle are marked "on in bundle", reminding you that enabling the bundle adds them to the Host — check the row state (see the scope and isolate rules above).',
       helpHighlight: 'Colour cues: Tool, Skill, Persona.',
       helpCollect: 'Collectable: rows statically disabled in an active Host bundle, left for presets to mount.',
       helpOfficialHost: 'Official Host rows are read-only; expand to inspect them.',
@@ -405,11 +403,11 @@ window.__ModuleLoader__.load({
       presetOnlyHint: 'This package is only mounted by presets (absent from the Host loader); collected rows are mounted by the preset.',
       hostActive: 'in host',
       hostActiveSection: 'Host-managed · not collectable',
-      hostActiveHint: 'These rows are active in the Host or decided by a platform/environment condition; collecting them could register the same plugin twice, so they are listed but not collectable.',
+      hostActiveHint: 'These rows are active in the Host or decided by a platform/environment condition, so they have no collection entry (the workshop keeps its "statically disabled rows only" policy; cross-scope coexistence is fine, and real conflicts are judged by the root-registry check and pre-mount validation).',
       conditionalRow: 'conditional',
       collectUsable: 'Collect available rows',
       collectNone: 'No collectable rows (all active in the Host or conditional).',
-      conditionalHint: 'Conditional rows (platform, environment variable or profile context) are decided by the Host; collecting them could register the same plugin twice, so they are not collectable.',
+      conditionalHint: 'Conditional rows (platform, environment variable or profile context) are decided by the Host at mount time, so their Host-side state is not statically known; the workshop offers collection only for statically disabled rows and just marks conditional rows in an expanded package. Add one manually with "Add row" when you need it and confirm the condition yourself.',
       filteredHint: 'Rows already declared in this preset leave the collectable list; a fully collected package moves to Collected below.',
       collectedSection: 'Collected',
       collectedHint: 'Every row of this package is already in the current preset, so it no longer offers a collect action. Use the Structure view to see where those rows sit, and to change their state or config.',
@@ -978,14 +976,43 @@ window.__ModuleLoader__.load({
     /**
      * A static-disabled host row is preset-only. A conditional row (platform,
      * environment variable, profile context) is decided by the Host at mount
-     * time, so collecting it could register the same plugin twice once the
-     * condition flips. Keep collection to the static case.
+     * time, so its Host-side state is not statically known; collection stays
+     * limited to the static case, and a manual row may still carry a condition.
      */
     function isCollectableRow(row) {
       if (row.bundleActive === false) {
         return row.disabled?.kind === 'static' || row.disabled?.kind === 'none'
       }
       return row.enabled === false && (row.disabled?.kind === 'static' || row.disabled?.kind === 'none')
+    }
+
+    const ROOT_REGISTRY_MODULES = new Set([
+      '@deepseek-ai/dsh-tool-registry-native',
+      '@deepseek-ai/dsh-tool-registry-ptc',
+    ])
+
+    /**
+     * More than one root tool registry enabled in one preset composition.
+     * Scopes are independent (Host vs preset); only multiple roots inside the
+     * SAME preset scope conflict (dsh-tools allows one root per scope).
+     */
+    function rootRegistryConflicts(preset) {
+      const found = []
+      const visit = (rows) => {
+        if (!Array.isArray(rows)) return
+        for (const row of rows) {
+          if (row === null || typeof row !== 'object') continue
+          // Static `disabled: true` and conditional `disabled` (!!js/object) are
+          // both conservatively skipped, including their whole group subtree.
+          if (row.disabled !== undefined && row.disabled !== null && row.disabled !== false) continue
+          if (isGroup(row)) { visit(row.config); continue }
+          if (typeof row.name === 'string' && ROOT_REGISTRY_MODULES.has(row.name)) {
+            found.push({ id: typeof row.id === 'string' ? row.id : '', name: row.name })
+          }
+        }
+      }
+      visit(preset?.plugins)
+      return found.length > 1 ? found : []
     }
 
     // ---------- preset comparison ----------
@@ -1988,18 +2015,15 @@ window.__ModuleLoader__.load({
             : null)
       }
       const offBundle = typeof row.name === 'string' && api.inactiveModules?.has(row.name) === true
-      const hostConflict = typeof row.id === 'string' && row.id.length > 0 && row.disabled !== true && api.activeRowIds?.has(row.id) === true
-      const flagged = hostConflict
-        ? { borderColor: 'color-mix(in srgb, var(--ps-danger) 60%, transparent)', background: 'color-mix(in srgb, var(--ps-danger) 6%, Canvas)', boxShadow: 'inset 2px 0 0 var(--ps-danger)' }
-        : offBundle
-          ? { borderColor: 'color-mix(in srgb, var(--ps-warn) 55%, transparent)', background: 'color-mix(in srgb, var(--ps-warn) 10%, Canvas)', boxShadow: 'inset 2px 0 0 var(--ps-warn)' }
-          : {}
+      const flagged = offBundle
+        ? { borderColor: 'color-mix(in srgb, var(--ps-warn) 55%, transparent)', background: 'color-mix(in srgb, var(--ps-warn) 10%, Canvas)', boxShadow: 'inset 2px 0 0 var(--ps-warn)' }
+        : {}
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
         h('div', { className: 'ps-row', style: { ...styles.rowLine, marginLeft: depth * 12, opacity: rowState(row) === 'enabled' ? 1 : 0.62, ...flagged } },
           h('span', { style: { ...styles.dot, opacity: rowState(row) === 'enabled' ? 0.8 : 0.2 } }),
           h('span', { style: styles.rowName }, row.id),
           h('code', { style: styles.code }, row.name),
-          hostConflict ? h('span', { style: styles.badgeError }, t('conflictBadge')) : offBundle ? h('span', { style: styles.badgeWarnYellow }, t('inactiveBadge')) : null,
+          offBundle ? h('span', { style: styles.badgeWarnYellow }, t('inactiveBadge')) : null,
           h('span', { style: { flex: '1 1 auto' } }),
           h(RowActions, { api, preset, row, readOnly })),
         !readOnly && api.configEditorId === row.id
@@ -2428,7 +2452,7 @@ window.__ModuleLoader__.load({
                 : null
       const inactive = api.inactiveUsage(preset)
       const inactiveBundles = [...new Set(inactive.map((item) => item.bundle).filter((name) => name.length > 0))]
-      const conflicts = api.conflictUsage(preset)
+      const rootConflicts = api.rootRegistryConflicts(preset)
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 0 16px' } },
         h('div', { style: styles.card },
           h('div', { style: { display: 'flex', gap: 8, alignItems: 'flex-start', flexWrap: 'wrap' } },
@@ -2477,14 +2501,14 @@ window.__ModuleLoader__.load({
                 h('button', { type: 'button', style: { ...styles.button, flex: '0 0 auto' }, onClick: () => api.renameForConflict(preset.id) }, t('renameConflict')))
             : null),
         editable ? h(SaveBar, { api }) : null,
-        conflicts.length > 0
+        rootConflicts.length > 0
           ? h('div', { style: styles.errorWarnBox },
               h('div', { style: { flex: '1 1 auto', display: 'flex', flexDirection: 'column', gap: 3 } },
-                h('div', { style: { fontWeight: 650, color: 'color-mix(in srgb, var(--ps-danger) 70%, currentColor)' } }, t('conflictWarning', { count: conflicts.length })),
-                conflicts.map((item) => h('div', { key: item.id + '|' + item.name, style: { display: 'flex', gap: 6, fontSize: 11, flexWrap: 'wrap' } },
+                h('div', { style: { fontWeight: 650, color: 'color-mix(in srgb, var(--ps-danger) 70%, currentColor)' } }, t('rootConflictWarning', { count: rootConflicts.length })),
+                rootConflicts.map((item) => h('div', { key: item.id + '|' + item.name, style: { display: 'flex', gap: 6, fontSize: 11, flexWrap: 'wrap' } },
                   h('code', { style: { ...styles.code, color: 'inherit', opacity: 0.8 } }, item.id || '—'),
                   h('code', { style: { ...styles.code, color: 'inherit', opacity: 0.8 } }, item.name)))),
-              h(Help, { api, title: t('conflictWarningShort'), text: t('conflictHint') }))
+              h(Help, { api, title: t('rootConflictShort'), text: t('rootConflictHint') }))
           : null,
         inactive.length > 0
           ? h('div', { style: styles.inactiveWarnBox },
@@ -3723,18 +3747,6 @@ window.__ModuleLoader__.load({
         return map
       }, [state])
 
-      const activeRowIds = React.useMemo(() => {
-        const map = new Map()
-        for (const pkg of state?.packages ?? []) {
-          for (const row of pkg.rows ?? []) {
-            if (row.bundleActive !== false && row.enabled === true && typeof row.id === 'string' && row.id.length > 0 && !map.has(row.id)) {
-              map.set(row.id, { moduleName: row.moduleName, packageName: pkg.name })
-            }
-          }
-        }
-        return map
-      }, [state])
-
       const inactiveUsage = (preset) => {
         const found = new Map()
         walkRows(preset.plugins, (row) => {
@@ -3744,21 +3756,6 @@ window.__ModuleLoader__.load({
           }
         })
         return [...found.values()]
-      }
-
-      const conflictUsage = (preset) => {
-        const found = []
-        const seen = new Set()
-        walkRows(preset.plugins, (row) => {
-          if (row.disabled === true || typeof row.id !== 'string' || row.id.length === 0) return
-          const hit = activeRowIds.get(row.id)
-          if (hit === undefined) return
-          const key = row.id + '|' + row.name
-          if (seen.has(key)) return
-          seen.add(key)
-          found.push({ id: row.id, name: row.name, hostModule: hit.moduleName, packageName: hit.packageName })
-        })
-        return found
       }
 
       const warnings = React.useMemo(() => {
@@ -3774,15 +3771,15 @@ window.__ModuleLoader__.load({
             seen.add(row.id)
           })
           if (inactiveUsage(preset).length > 0) issues.push(preset.id + ': ' + t('inactiveWarningShort'))
-          if (conflictUsage(preset).length > 0) issues.push(preset.id + ': ' + t('conflictWarningShort'))
+          if (rootRegistryConflicts(preset).length > 0) issues.push(preset.id + ': ' + t('rootConflictShort'))
         }
         return issues
-      }, [draft, state, inactiveModules, activeRowIds])
+      }, [draft, state, inactiveModules])
 
       const api = {
         t, state, draft, selectedId, selected, dirty, saving, notice, status,
         resolveText,
-        inactiveModules, inactiveUsage, activeRowIds, conflictUsage,
+        inactiveModules, inactiveUsage, rootRegistryConflicts,
         view, tab, menuOpen, collapsed, configEditorId, isolateEditorId, selectedGroupId, warnings, baseRevision,
         health, healthOf, healthErrorsOf, healthOpen, setHealthOpen,
         loadRowReference,

@@ -11,7 +11,7 @@ import { BEGIN, END, buildBlock, parseBlock, readBlock, replaceBlock, extractBlo
 import { describeDisabledExpression } from '../bundle/lib/platform.mjs'
 import { emitListItem, parseYaml } from '../bundle/lib/yaml.mjs'
 import { addInactiveBundlePackages, addPresetOnlyPackages, pickText, textMap } from '../bundle/lib/inventory.mjs'
-import { conflictUsage, inactiveUsage, isCollectableRow } from '../bundle/lib/rules.mjs'
+import { inactiveUsage, isCollectableRow, rootRegistryConflicts } from '../bundle/lib/rules.mjs'
 import { canonicalConfig, configFieldDiff, configFields, diffPresetRows, flattenPresetRows, groupDiffByPackage, modulePackageOf } from '../bundle/lib/diff.mjs'
 import { healthSummary, leafRows, presetDrift } from '../bundle/lib/health.mjs'
 import { cleanupCandidates, invalidModulesFromIssues, pruneInvalidRows } from '../bundle/lib/cleanup.mjs'
@@ -290,7 +290,7 @@ test('platform expressions are read conservatively', () => {
   assert.equal(describeDisabledExpression("process.env.FOO").kind, 'expression')
 })
 
-test('collectability and Host conflict rules use row ids, not module names', () => {
+test('collectability and root-registry conflicts follow scoped composition rules', () => {
   assert.equal(isCollectableRow({ bundleActive: true, enabled: false, disabled: { kind: 'static' } }), true)
   assert.equal(isCollectableRow({ bundleActive: true, enabled: true, disabled: { kind: 'none' } }), false)
   assert.equal(isCollectableRow({ bundleActive: true, enabled: false, disabled: { kind: 'platform' } }), false)
@@ -298,19 +298,40 @@ test('collectability and Host conflict rules use row ids, not module names', () 
   assert.equal(isCollectableRow({ bundleActive: false, enabled: false, disabled: { kind: 'static' } }), true)
   assert.equal(isCollectableRow({ bundleActive: false, enabled: false, disabled: { kind: 'conditional' } }), false)
 
-  const skill = { id: 'skill-filesystem', name: '@deepseek-ai/dsh-skill-filesystem' }
-  const activeGlobal = new Map([['skill-filesystem-global', { moduleName: skill.name, packageName: skill.name }]])
-  assert.deepEqual(conflictUsage({ plugins: [skill] }, activeGlobal), [])
-  assert.equal(conflictUsage({ plugins: [{ ...skill, id: 'skill-filesystem-global' }] }, activeGlobal).length, 1)
-  assert.deepEqual(conflictUsage({ plugins: [{ ...skill, disabled: true, id: 'skill-filesystem-global' }] }, activeGlobal), [])
+  const native = { id: 'tool-registry-native', name: '@deepseek-ai/dsh-tool-registry-native' }
+  const ptc = { id: 'tool-registry-ptc', name: '@deepseek-ai/dsh-tool-registry-ptc' }
+  // Only multiple roots inside the same preset scope conflict; a single root
+  // (the built-in chat preset declares native) is legal, and the Host root is
+  // in an independent scope.
+  assert.deepEqual(rootRegistryConflicts({ plugins: [native] }), [])
+  assert.deepEqual(rootRegistryConflicts({ plugins: [native, ptc] }), [
+    { id: 'tool-registry-native', name: native.name },
+    { id: 'tool-registry-ptc', name: ptc.name },
+  ])
+  assert.deepEqual(rootRegistryConflicts({ plugins: [{ ...ptc, disabled: true }, native] }), [])
+  assert.deepEqual(rootRegistryConflicts({ plugins: [{ ...ptc, disabled: { __js: "ctx.get('profileContext')" } }, native] }), [])
+  assert.deepEqual(rootRegistryConflicts({
+    plugins: [native, { id: 'g', name: 'cordis:group', group: true, disabled: true, config: [ptc] }],
+  }), [])
+  assert.deepEqual(rootRegistryConflicts({
+    plugins: [{ id: 'g', name: 'cordis:group', group: true, config: [native, ptc] }],
+  }), [
+    { id: 'tool-registry-native', name: native.name },
+    { id: 'tool-registry-ptc', name: ptc.name },
+  ])
 
+  const skill = { id: 'skill-filesystem', name: '@deepseek-ai/dsh-skill-filesystem' }
   const inactive = new Map([[skill.name, { bundle: 'dsh-web-app', bundleEnabled: true }]])
   assert.deepEqual(inactiveUsage({ plugins: [{ ...skill, id: 'nested', group: true, config: [skill] }] }, inactive), [
     { moduleName: skill.name, bundle: 'dsh-web-app', bundleEnabled: true },
   ])
 
   const client = readFileSync(new URL('../bundle/client.js', import.meta.url), 'utf8')
-  assert.match(client, /api\.activeRowIds\?\.has\(row\.id\)/)
+  assert.doesNotMatch(client, /api\.activeRowIds/)
+  assert.doesNotMatch(client, /Host 已启用行同 id/)
+  assert.doesNotMatch(client, /Host 冲突/)
+  assert.match(client, /rootRegistryConflicts/)
+  assert.match(client, /根工具注册表/)
   assert.doesNotMatch(client, /api\.activeModules/)
 })
 
