@@ -4,9 +4,11 @@
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, readdir, rename as fsRename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { Readable } from 'node:stream'
+import { pathToFileURL } from 'node:url'
 import { BEGIN, END, buildBlock, parseBlock, readBlock, replaceBlock, extractBlock, findOrphanBlock, insertBeginMarker, locateBlock, scanModule, validatePresets, blockRevision } from '../bundle/lib/patch.mjs'
 import { describeDisabledExpression } from '../bundle/lib/platform.mjs'
 import { emitListItem, parseYaml } from '../bundle/lib/yaml.mjs'
@@ -19,6 +21,9 @@ import { evaluateExpression, resolvePluginConfig, resolveValue } from '../bundle
 import { CORRECT_WINDOW, INPUT_WINDOW, rememberOffset, rememberScroll, shouldApply, shouldRemember } from '../bundle/lib/scroll-memory.mjs'
 import { deleteModeOf, duplicateDeclaration, mergeCustomRows, readShippedPreset, shippedPresetIds } from '../bundle/lib/presets.mjs'
 import { annotateSpec, describeSchema, fieldsFromCatalog, flattenSpec, interfaceFields, referenceFields, splitCatalog, zodSchemaNode } from '../bundle/lib/schema-doc.mjs'
+import { apply as applyHost } from '../bundle/index.js'
+import { CURRENT_SCHEMA_VERSION, UnsupportedSchemaError, detectSchema, migrateModel, modelWriteError, pendingMigrations } from '../bundle/lib/schema.mjs'
+import { RENAME_RETRY_DELAYS_MS, atomicWriteFile, backupPathOf, withPatchLock, writePatchAtomic } from '../bundle/lib/store.mjs'
 
 let passed = 0
 function test(name, fn) {
@@ -1203,5 +1208,562 @@ test('cleanup never mutates the input plugins tree', () => {
   assert.equal(plugins[1].config.length, 1, 'the nested config array keeps its original contents')
   assert.equal(plugins[1].config[0].name, 'removed-module')
 })
+
+// ---------- data lifecycle: schema versions, guards, transactions, cleanup safety ----------
+
+function createTestHost(patchPath, { hmr, agentPresets } = {}) {
+  let handler = null
+  const registry = agentPresets ?? { list: async () => [] }
+  const ctx = {
+    baseUrl: pathToFileURL(patchPath).href,
+    get(name) {
+      if (name === 'profileContext') return { name: 'test', dir: dirname(patchPath), patchPath }
+      if (name === 'agentPresets') return registry
+      if (name === 'hmr') return hmr
+      if (name === 'loader') return { entries: () => [] }
+      return undefined
+    },
+    inject(_deps, callback) {
+      callback({
+        webServer: { register(def) { handler = def.handler } },
+        effect(fn) { fn() },
+      })
+    },
+  }
+  applyHost(ctx, { sidebarEntry: true })
+  const request = (method, route, body) => new Promise((resolve, reject) => {
+    const text = body === undefined ? '' : JSON.stringify(body)
+    const req = Readable.from(body === undefined ? [] : [Buffer.from(text, 'utf8')])
+    req.method = method
+    req.url = '/plugins/preset-studio' + route
+    req.headers = { host: '127.0.0.1:51113', 'content-type': 'application/json' }
+    const res = {
+      writeHead() {},
+      end(payload) { resolve(JSON.parse(payload)) },
+    }
+    handler(req, res).catch(reject)
+  })
+  return { request }
+}
+
+test('schema: blocks carry an explicit version, legacy blocks are 0 and migrate on write', () => {
+  const block = buildBlock([preset])
+  assert.match(block, /^# >>> dsh-preset-builder managed block[^\n]*\n# schema: 1\n/)
+  assert.equal(detectSchema(block), 1)
+  const parsed = parseBlock(block)
+  assert.equal(parsed.schemaVersion, 1)
+  assert.equal(parsed.parseError, null)
+  const legacy = block.replace('# schema: 1\n', '')
+  assert.equal(detectSchema(legacy), 0)
+  const old = parseBlock(legacy)
+  assert.equal(old.schemaVersion, 0)
+  assert.equal(old.parseError, null)
+  assert.deepEqual(old.presets, parsed.presets)
+  const rewritten = buildBlock(old)
+  assert.match(rewritten, /^# >>> dsh-preset-builder managed block[^\n]*\n# schema: 1\n/)
+  assert.equal(detectSchema(rewritten), 1)
+  assert.deepEqual(parseBlock(rewritten).presets, old.presets)
+  // A `# schema:` line indented inside a block scalar is prompt text, not metadata.
+  const promptBlock = personaModule(['                # schema: 99', '                keep me'])
+  assert.equal(detectSchema(promptBlock), 0)
+  const promptModel = parseBlock(extractBlock(promptBlock))
+  assert.equal(promptModel.schemaVersion, 0)
+  const rewrittenPrompt = buildBlock(promptModel)
+  assert.equal(scanModule(rewrittenPrompt).foreign.length, 0)
+  assert.equal(parseBlock(extractBlock(rewrittenPrompt)).presets[0].plugins[0].config.prefix.includes('# schema: 99'), true)
+  assert.equal(parseBlock(extractBlock(rewrittenPrompt)).locks.length, 0)
+})
+
+test('schema: migrations are stepwise, pure and idempotent; future versions throw', () => {
+  assert.equal(CURRENT_SCHEMA_VERSION, 1)
+  const model = { schemaVersion: 0, presets: [{ id: 'x', name: 'X', plugins: [] }], tombstones: ['gone'], locks: ['x'] }
+  const snapshot = JSON.stringify(model)
+  const first = migrateModel(model, 0, CURRENT_SCHEMA_VERSION)
+  assert.deepEqual(first.applied, ['0->1'])
+  assert.equal(first.model.schemaVersion, 1)
+  assert.equal(JSON.stringify(model), snapshot, 'migration must not mutate its input')
+  assert.deepEqual(migrateModel(first.model, 0, 1).model, first.model, 're-running 0->1 is idempotent')
+  const noop = migrateModel(first.model, 1, 1)
+  assert.deepEqual(noop.applied, [])
+  assert.deepEqual(noop.model, first.model)
+  assert.deepEqual(pendingMigrations(0), ['0->1'])
+  assert.deepEqual(pendingMigrations(1), [])
+  const future = { ...model, schemaVersion: CURRENT_SCHEMA_VERSION + 1 }
+  assert.equal(detectSchema(future), CURRENT_SCHEMA_VERSION + 1)
+  assert.throws(() => migrateModel(future, CURRENT_SCHEMA_VERSION + 1), UnsupportedSchemaError)
+  assert.throws(() => migrateModel(model, 0, CURRENT_SCHEMA_VERSION + 1), UnsupportedSchemaError)
+})
+
+test('schema: unparseable or non-sequence blocks expose parseError and refuse writes', () => {
+  const broken = parseBlock(`${BEGIN}\n- insert: [broken\n`)
+  assert.equal(broken.found, true)
+  assert.equal(typeof broken.parseError, 'string')
+  assert.ok(broken.parseError.length > 0)
+  assert.match(modelWriteError(broken), /not valid YAML/)
+  const mapping = parseBlock('id: not-a-list\n')
+  assert.equal(mapping.found, true)
+  assert.equal(typeof mapping.parseError, 'string')
+  assert.equal(modelWriteError(parseBlock(buildBlock([preset]))), null)
+  const future = parseBlock(buildBlock([preset]).replace('# schema: 1', '# schema: 2'))
+  assert.equal(future.parseError, null)
+  assert.equal(future.schemaVersion, 2)
+  assert.match(modelWriteError(future), /schema 2/)
+})
+
+test('schema: unknown preset, wrapper, row and row-config keys survive parse and build', () => {
+  const raw = [
+    BEGIN,
+    '# schema: 1',
+    '- insert:',
+    '    - id: preset-studio-future',
+    "      name: '@deepseek-ai/dsh-agent-preset'",
+    '      when: { platform: win32 }',
+    '      config:',
+    '        id: future',
+    '        name: Future',
+    '        order: 9',
+    '        futureFlag: { keep: [1, 2] }',
+    '        plugins:',
+    '          - id: tool-web',
+    "            name: '@deepseek-ai/dsh-tool-web'",
+    '            futureRowKey: kept',
+    '            config:',
+    '              fetch: true',
+    '              futureConfigKey: { nested: true }',
+    '',
+  ].join('\n')
+  const parsed = parseBlock(raw)
+  assert.equal(parsed.parseError, null)
+  assert.deepEqual(parsed.presets[0].extra, { futureFlag: { keep: [1, 2] } })
+  assert.deepEqual(parsed.presets[0].wrapperExtra, { when: { platform: 'win32' } })
+  const rebuilt = buildBlock(parsed)
+  const again = parseBlock(rebuilt)
+  assert.deepEqual(again.presets[0].extra, parsed.presets[0].extra)
+  assert.deepEqual(again.presets[0].wrapperExtra, parsed.presets[0].wrapperExtra)
+  assert.deepEqual(again.presets[0].plugins, [{
+    id: 'tool-web',
+    name: '@deepseek-ai/dsh-tool-web',
+    futureRowKey: 'kept',
+    config: { fetch: true, futureConfigKey: { nested: true } },
+  }])
+  assert.equal(buildBlock(again), rebuilt, 'second round trip is byte-stable')
+  // Transient fields never become preset config keys.
+  const transient = buildBlock({ presets: [{ id: 'mine', name: 'Mine', overrideRowId: 'preset-mine', plugins: [] }] })
+  assert.equal(transient.includes('overrideRowId'), false)
+})
+
+await testAsync('store: atomic write keeps one previous backup; rollback restore keeps it intact', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ps-store-'))
+  try {
+    const path = join(dir, 'cordis.patch.yml')
+    await writeFile(path, 'v0\n', 'utf8')
+    await writePatchAtomic(path, 'v1\n')
+    assert.equal(await readFile(path, 'utf8'), 'v1\n')
+    assert.equal(backupPathOf(path), path + '.preset-builder.bak')
+    assert.equal(await readFile(backupPathOf(path), 'utf8'), 'v0\n')
+    await writePatchAtomic(path, 'v2\n')
+    assert.equal(await readFile(backupPathOf(path), 'utf8'), 'v1\n', 'only one backup generation is kept')
+    await writePatchAtomic(path, 'restored\n', { backup: false })
+    assert.equal(await readFile(path, 'utf8'), 'restored\n')
+    assert.equal(await readFile(backupPathOf(path), 'utf8'), 'v1\n', 'a rollback restore must not clobber the backup')
+    assert.deepEqual((await readdir(dir)).filter((name) => name.endsWith('.tmp')), [])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await testAsync('store: withPatchLock serializes writers per path and releases after a failure', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ps-lock-'))
+  try {
+    const path = join(dir, 'cordis.patch.yml')
+    const order = []
+    let active = 0
+    const task = (name, ms) => withPatchLock(path, async () => {
+      active += 1
+      assert.equal(active, 1, 'writers must not overlap')
+      order.push(name + '-start')
+      await new Promise((resolve) => setTimeout(resolve, ms))
+      order.push(name + '-end')
+      active -= 1
+      return name
+    })
+    const results = await Promise.all([task('a', 30), task('b', 5), task('c', 1)])
+    assert.deepEqual(results, ['a', 'b', 'c'])
+    assert.deepEqual(order, ['a-start', 'a-end', 'b-start', 'b-end', 'c-start', 'c-end'])
+    await assert.rejects(withPatchLock(path, async () => { throw new Error('boom') }), /boom/)
+    assert.equal(await withPatchLock(path, async () => 'released'), 'released')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await testAsync('host: /state exposes lifecycle; a legacy block is migrated on the next write', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ps-life-'))
+  try {
+    const path = join(dir, 'cordis.patch.yml')
+    const legacy = buildBlock([preset]).replace('# schema: 1\n', '')
+    assert.equal(detectSchema(legacy), 0)
+    await writeFile(path, legacy, 'utf8')
+    const host = createTestHost(path)
+    const state = await host.request('GET', '/state')
+    assert.equal(state.ok, true)
+    assert.equal(state.lifecycle.schemaVersion, 0)
+    assert.equal(state.lifecycle.latestSchemaVersion, 1)
+    assert.deepEqual(state.lifecycle.pendingMigrations, ['0->1'])
+    assert.equal(state.lifecycle.parseError, undefined)
+    assert.equal(state.revision, blockRevision(extractBlock(legacy)))
+    const locked = await host.request('POST', '/presets/lock', { id: 'my-mode', locked: true, revision: state.revision })
+    assert.equal(locked.ok, true)
+    assert.equal(locked.locked, true)
+    assert.equal(locked.appliedNow, false)
+    const after = await readFile(path, 'utf8')
+    assert.match(after, /^# >>> dsh-preset-builder managed block[^\n]*\n# schema: 1\n# locks: my-mode\n/)
+    const next = await host.request('GET', '/state')
+    assert.equal(next.lifecycle.schemaVersion, 1)
+    assert.deepEqual(next.lifecycle.pendingMigrations, [])
+    assert.deepEqual(next.locks, ['my-mode'])
+    assert.equal(await readFile(backupPathOf(path), 'utf8'), legacy)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await testAsync('host: every mutating route refuses an unparseable or newer-schema block', async () => {
+  for (const kind of ['broken', 'future']) {
+    const dir = await mkdtemp(join(tmpdir(), 'ps-guard-'))
+    try {
+      const path = join(dir, 'cordis.patch.yml')
+      let text
+      if (kind === 'broken') {
+        const good = buildBlock([preset])
+        const insertAt = good.indexOf('- insert:')
+        text = good.slice(0, insertAt) + '- broken: [unclosed\n' + good.slice(insertAt)
+        assert.equal(scanModule(text).found, true)
+        assert.equal(scanModule(text).foreign.length, 1)
+      } else {
+        text = buildBlock([preset]).replace('# schema: 1', `# schema: ${CURRENT_SCHEMA_VERSION + 1}`)
+      }
+      await writeFile(path, text, 'utf8')
+      const host = createTestHost(path)
+      const state = await host.request('GET', '/state')
+      assert.equal(state.ok, true)
+      if (kind === 'broken') assert.equal(typeof state.lifecycle.parseError, 'string')
+      else assert.equal(state.lifecycle.schemaVersion, CURRENT_SCHEMA_VERSION + 1)
+      const calls = [
+        ['/save', { revision: state.revision, presets: [] }],
+        ['/presets/delete', { revision: state.revision, id: 'my-mode' }],
+        ['/presets/enable', { revision: state.revision, id: 'my-mode' }],
+        ['/presets/lock', { revision: state.revision, id: 'my-mode', locked: true }],
+        ['/presets/adopt', { revision: state.revision, id: 'my-mode' }],
+        ['/presets/cleanup', { revision: state.revision, ids: ['my-mode'], mode: 'delete' }],
+        ['/presets/repair-block', { revision: state.revision }],
+      ]
+      for (const [route, body] of calls) {
+        const res = await host.request('POST', route, body)
+        assert.equal(res.ok, false, `${kind}: ${route} must refuse`)
+        assert.equal(typeof res.error, 'string', `${kind}: ${route} needs a readable error`)
+        assert.ok(res.error.length > 0)
+        assert.equal(await readFile(path, 'utf8'), text, `${kind}: ${route} must not write`)
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }
+})
+
+await testAsync('host: extras stay out of the UI roster and survive a UI save round trip', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ps-extra-'))
+  try {
+    const path = join(dir, 'cordis.patch.yml')
+    const raw = [
+      BEGIN,
+      '# schema: 1',
+      '- insert:',
+      '    - id: preset-studio-future',
+      "      name: '@deepseek-ai/dsh-agent-preset'",
+      '      config:',
+      '        id: future',
+      '        name: Future',
+      '        futureFlag: keep-me',
+      '        plugins:',
+      '          - id: tool-web',
+      "            name: '@deepseek-ai/dsh-tool-web'",
+      '            config:',
+      '              fetch: true',
+      '',
+    ].join('\n')
+    await writeFile(path, raw, 'utf8')
+    const host = createTestHost(path)
+    const state = await host.request('GET', '/state')
+    const listed = state.presets.find((item) => item.id === 'future')
+    assert.ok(listed !== undefined)
+    assert.equal('extra' in listed, false)
+    assert.equal('futureFlag' in listed, false)
+    // What the client actually sends: only the fields presetPayload maps.
+    const payload = [{ id: listed.id, name: 'Future renamed', description: listed.description, order: listed.order, plugins: listed.plugins }]
+    const saved = await host.request('POST', '/save', { revision: state.revision, presets: payload })
+    assert.equal(saved.ok, true, JSON.stringify(saved))
+    const after = await readFile(path, 'utf8')
+    assert.match(after, /futureFlag: keep-me/)
+    const reparsed = parseBlock(extractBlock(after))
+    assert.deepEqual(reparsed.presets[0].extra, { futureFlag: 'keep-me' })
+    assert.equal(reparsed.presets[0].name, 'Future renamed')
+    assert.equal(reparsed.schemaVersion, 1)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await testAsync('host: a locked preset omitted from a save draft is kept, never deleted', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ps-omit-'))
+  try {
+    const path = join(dir, 'cordis.patch.yml')
+    const lockedPreset = { id: 'keep-locked', name: 'Locked', plugins: [{ id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: 'locked' } }] }
+    const other = { id: 'other', name: 'Other', plugins: [] }
+    const seed = buildBlock({ schemaVersion: 1, presets: [lockedPreset, other], tombstones: [], locks: ['keep-locked'] })
+    await writeFile(path, seed, 'utf8')
+    const host = createTestHost(path)
+    const state = await host.request('GET', '/state')
+    assert.equal(state.locks.includes('keep-locked'), true)
+    const saved = await host.request('POST', '/save', {
+      revision: state.revision,
+      presets: [{ id: 'other', name: 'Other renamed', plugins: [] }],
+    })
+    assert.equal(saved.ok, true, JSON.stringify(saved))
+    const after = parseBlock(extractBlock(await readFile(path, 'utf8')))
+    assert.deepEqual(after.locks, ['keep-locked'])
+    const kept = after.presets.find((item) => item.id === 'keep-locked')
+    assert.ok(kept !== undefined, 'locked preset must survive an omitted draft entry')
+    assert.equal(kept.name, 'Locked')
+    assert.deepEqual(kept.plugins, lockedPreset.plugins)
+    assert.equal(after.presets.find((item) => item.id === 'other').name, 'Other renamed')
+    const next = await host.request('GET', '/state')
+    assert.equal(next.presets.find((item) => item.id === 'keep-locked').locked, true)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await testAsync('host: cleanup dryRun reports the plan without writing; real cleanup is idempotent', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ps-cleanup-'))
+  try {
+    const path = join(dir, 'cordis.patch.yml')
+    const seed = buildBlock({
+      schemaVersion: 1,
+      presets: [{ id: 'legacy', name: 'Legacy', plugins: [{ id: 'legacy-row', name: 'dsh-legacy-removed' }] }],
+      tombstones: [],
+      locks: [],
+    })
+    await writeFile(path, seed, 'utf8')
+    const host = createTestHost(path)
+    const state = await host.request('GET', '/state')
+    assert.deepEqual(state.cleanup.candidates.map((item) => item.id), ['legacy'])
+    const dry = await host.request('POST', '/presets/cleanup', { revision: state.revision, ids: ['legacy'], mode: 'prune', dryRun: true })
+    assert.equal(dry.ok, true)
+    assert.equal(dry.dryRun, true)
+    assert.equal(dry.applied, false)
+    assert.equal(dry.appliedNow, false)
+    assert.equal(dry.revision, state.revision)
+    assert.equal(dry.changed.length, 1)
+    assert.equal(dry.changed[0].action, 'prune')
+    assert.deepEqual(dry.changed[0].rows, [{ id: 'legacy-row', module: 'dsh-legacy-removed' }])
+    assert.equal(await readFile(path, 'utf8'), seed, 'dryRun must not write the patch')
+    let backupExists = true
+    try { await readFile(backupPathOf(path), 'utf8') } catch { backupExists = false }
+    assert.equal(backupExists, false, 'dryRun must not create a backup')
+    const real = await host.request('POST', '/presets/cleanup', { revision: state.revision, ids: ['legacy'], mode: 'prune' })
+    assert.equal(real.ok, true, JSON.stringify(real))
+    assert.equal(real.changed.length, 1)
+    assert.equal(real.applied, false)
+    assert.equal(real.needsRestart, true)
+    const afterFirst = await readFile(path, 'utf8')
+    assert.notEqual(afterFirst, seed)
+    assert.deepEqual(parseBlock(extractBlock(afterFirst)).presets[0].plugins, [])
+    assert.equal(await readFile(backupPathOf(path), 'utf8'), seed)
+    const next = await host.request('GET', '/state')
+    const beforeSecond = await readFile(path, 'utf8')
+    const second = await host.request('POST', '/presets/cleanup', { revision: next.revision, ids: ['legacy'], mode: 'prune' })
+    assert.equal(second.ok, true)
+    assert.deepEqual(second.changed, [])
+    assert.equal(second.applied, false)
+    assert.deepEqual(second.skipped, [{ id: 'legacy', reason: 'already-clean' }])
+    assert.equal(await readFile(path, 'utf8'), beforeSecond, 'a repeated cleanup must not write')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await testAsync('host: cleanup dryRun runs the same activation probe and refuses without writing', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ps-probe-'))
+  try {
+    const path = join(dir, 'cordis.patch.yml')
+    const seed = buildBlock({
+      schemaVersion: 1,
+      presets: [{ id: 'legacy', name: 'Legacy', plugins: [{ id: 'legacy-row', name: 'dsh-legacy-removed' }] }],
+      tombstones: [],
+      locks: [],
+    })
+    await writeFile(path, seed, 'utf8')
+    const host = createTestHost(path, {
+      agentPresets: {
+        list: async () => [],
+        register: async () => { throw new Error('cannot activate') },
+        resolve: async () => ({}),
+      },
+    })
+    const state = await host.request('GET', '/state')
+    for (const dryRun of [true, false]) {
+      const res = await host.request('POST', '/presets/cleanup', { revision: state.revision, ids: ['legacy'], mode: 'prune', dryRun })
+      assert.equal(res.ok, false)
+      assert.equal(res.error, 'preset composition cannot activate')
+      assert.ok(res.problems.some((line) => line.includes('cannot activate')))
+    }
+    assert.equal(await readFile(path, 'utf8'), seed)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await testAsync('host: concurrent saves with one revision serialize; the loser gets a conflict', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ps-race-'))
+  try {
+    const path = join(dir, 'cordis.patch.yml')
+    await writeFile(path, '[]\n', 'utf8')
+    const host = createTestHost(path)
+    const state = await host.request('GET', '/state')
+    const save = (name) => host.request('POST', '/save', {
+      revision: state.revision,
+      presets: [{ id: 'mine', name, plugins: [] }],
+    })
+    const [first, second] = await Promise.all([save('First'), save('Second')])
+    const winners = [first, second].filter((item) => item.ok === true)
+    const losers = [first, second].filter((item) => item.ok === false)
+    assert.equal(winners.length, 1, JSON.stringify([first, second]))
+    assert.equal(losers.length, 1)
+    assert.equal(losers[0].conflict, true)
+    const disk = parseBlock(extractBlock(await readFile(path, 'utf8')))
+    assert.equal(disk.presets.length, 1)
+    assert.equal(disk.presets[0].name, winners[0] === first ? 'First' : 'Second')
+    assert.equal(detectSchema(await readFile(path, 'utf8')), 1)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await testAsync('host: a reconcile failure rolls the patch back and keeps the recovery backup', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ps-rollback-'))
+  try {
+    const path = join(dir, 'cordis.patch.yml')
+    const seed = '[]\n'
+    await writeFile(path, seed, 'utf8')
+    let calls = 0
+    const hmr = {
+      runExclusive: async (fn) => fn(),
+      reconcileProfile: async () => {
+        calls += 1
+        if (calls === 1) throw new Error('reload failed')
+        return {}
+      },
+    }
+    const host = createTestHost(path, { hmr })
+    const state = await host.request('GET', '/state')
+    assert.equal(state.hmr, true)
+    const saved = await host.request('POST', '/save', {
+      revision: state.revision,
+      presets: [{ id: 'mine', name: 'Mine', plugins: [] }],
+    })
+    assert.equal(saved.ok, false)
+    assert.equal(saved.rolledBack, true)
+    assert.match(saved.error, /reload failed/)
+    assert.equal(await readFile(path, 'utf8'), seed)
+    assert.equal(await readFile(backupPathOf(path), 'utf8'), seed)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await testAsync('store: rename retries transient EPERM without rewriting or losing the backup', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ps-rename-'))
+  try {
+    const path = join(dir, 'cordis.patch.yml')
+    await writeFile(path, 'v0\n', 'utf8')
+    assert.deepEqual([...RENAME_RETRY_DELAYS_MS], [10, 25, 50, 100, 200, 400, 800])
+    assert.equal(RENAME_RETRY_DELAYS_MS.reduce((sum, ms) => sum + ms, 0), 1585)
+    let failures = 2
+    const tempPaths = []
+    const sleeps = []
+    const rename = async (from, to) => {
+      if (to === path) {
+        tempPaths.push(from)
+        // The temporary file was written and fsynced once before the first rename.
+        assert.equal(await readFile(from, 'utf8'), 'v1\n')
+        if (failures > 0) {
+          failures -= 1
+          const error = new Error('EPERM: operation not permitted, rename')
+          error.code = 'EPERM'
+          throw error
+        }
+      }
+      return fsRename(from, to)
+    }
+    const sleep = async (ms) => { sleeps.push(ms) }
+    await writePatchAtomic(path, 'v1\n', { rename, sleep })
+    assert.equal(tempPaths.length, 3)
+    assert.equal(new Set(tempPaths).size, 1, 'retries must rename the same temporary file')
+    assert.deepEqual(sleeps, [10, 25])
+    assert.equal(await readFile(path, 'utf8'), 'v1\n')
+    assert.equal(await readFile(backupPathOf(path), 'utf8'), 'v0\n')
+    assert.deepEqual((await readdir(dir)).filter((name) => name.endsWith('.tmp')), [])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await testAsync('store: rename retries are bounded, other errors fail immediately and tmp is cleaned', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ps-rename-fail-'))
+  try {
+    const path = join(dir, 'cordis.patch.yml')
+    await writeFile(path, 'keep\n', 'utf8')
+    for (const code of ['EPERM', 'EACCES', 'EBUSY', 'ENOTEMPTY']) {
+      let attempts = 0
+      const sleeps = []
+      const original = Object.assign(new Error(`${code}: still busy`), { code })
+      let caught
+      try {
+        await atomicWriteFile(path, 'new\n', 0o600, {
+          rename: async () => { attempts += 1; throw original },
+          sleep: async (ms) => { sleeps.push(ms) },
+          delays: [1, 2],
+        })
+      } catch (error) {
+        caught = error
+      }
+      assert.equal(caught, original, `${code}: the last rename error is rethrown`)
+      assert.equal(attempts, 3, `${code}: one initial attempt plus two retries`)
+      assert.deepEqual(sleeps, [1, 2])
+    }
+    let immediateAttempts = 0
+    const immediateSleeps = []
+    const fatal = Object.assign(new Error('ENOENT: no such file'), { code: 'ENOENT' })
+    let caught
+    try {
+      await atomicWriteFile(path, 'new\n', 0o600, {
+        rename: async () => { immediateAttempts += 1; throw fatal },
+        sleep: async (ms) => { immediateSleeps.push(ms) },
+        delays: [1, 2],
+      })
+    } catch (error) {
+      caught = error
+    }
+    assert.equal(caught, fatal)
+    assert.equal(immediateAttempts, 1, 'a non-retryable error is not retried')
+    assert.deepEqual(immediateSleeps, [])
+    assert.equal(await readFile(path, 'utf8'), 'keep\n', 'the target stays untouched')
+    assert.deepEqual((await readdir(dir)).filter((name) => name.endsWith('.tmp')), [])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 console.log(`
 ${passed} checks passed`)

@@ -15,6 +15,7 @@
  */
 import { createHash } from 'node:crypto'
 import { isJsExpr, parseYaml, emitListItem } from './yaml.mjs'
+import { CURRENT_SCHEMA_VERSION, detectSchema, migrateModel, normalizeModel } from './schema.mjs'
 
 export const BEGIN = '# >>> dsh-preset-builder managed block — 预设工坊维护，请勿手改标记内部'
 export const LEGACY_BEGIN = '# >>> dsh-preset-studio managed block — 预设工坊维护，请勿手改标记内部'
@@ -27,6 +28,7 @@ export const ROW_PREFIX = 'preset-studio-'
 const LOCK_LINE = /^#\s*locks:\s*(.*)$/m
 const TOP_LEVEL_ROW = /^-(?:[ \t]|$)/
 const LOCK_COMMENT = /^#\s*locks:/
+const SCHEMA_COMMENT = /^#[ \t]*schema:[ \t]*\d+[ \t]*$/
 const MODULE_START = /^#\s*>>>\s+\S.*managed block/
 const BEGIN_MARKERS = [BEGIN, LEGACY_BEGIN]
 const END_MARKERS = [END, LEGACY_END]
@@ -139,6 +141,10 @@ export function scanModule(text) {
         continue
       }
       if (LOCK_COMMENT.test(item.lines[0])) {
+        classified.push({ ...item, owned: true, discard: false })
+        continue
+      }
+      if (SCHEMA_COMMENT.test(item.lines[0])) {
         classified.push({ ...item, owned: true, discard: false })
         continue
       }
@@ -270,9 +276,24 @@ function ensureArrayRoot(text) {
   return text + (text.endsWith('\n') ? '' : '\n') + '[]\n'
 }
 
-function presetOf(config, rowId, adopted) {
+function messageOf(error) {
+  return error instanceof Error ? error.message : String(error)
+}
+
+const PRESET_CONFIG_KEYS = new Set(['id', 'name', 'description', 'order', 'plugins'])
+const ROW_WRAPPER_KEYS = new Set(['id', 'name', 'config'])
+
+function extraKeysOf(object, reserved) {
+  const extra = {}
+  for (const [key, value] of Object.entries(object)) {
+    if (!reserved.has(key)) extra[key] = value
+  }
+  return Object.keys(extra).length > 0 ? extra : undefined
+}
+
+function presetOf(config, rowId, adopted, wrapperExtra) {
   if (config === null || typeof config !== 'object' || typeof config.id !== 'string') return null
-  return {
+  const preset = {
     id: config.id,
     name: typeof config.name === 'string' ? config.name : undefined,
     description: typeof config.description === 'string' ? config.description : undefined,
@@ -281,23 +302,34 @@ function presetOf(config, rowId, adopted) {
     rowId,
     adopted,
   }
+  // Unknown config fields of a newer writer ride along out of band. The UI
+  // roster never receives them; a UI save carries them over from the block.
+  const extra = extraKeysOf(config, PRESET_CONFIG_KEYS)
+  if (extra !== undefined) preset.extra = extra
+  if (wrapperExtra !== undefined && Object.keys(wrapperExtra).length > 0) preset.wrapperExtra = wrapperExtra
+  return preset
 }
 
 /** The complete managed model held by one block. */
 export function parseBlock(blockText) {
-  const empty = { found: false, presets: [], tombstones: [], locks: [] }
+  const empty = { found: false, presets: [], tombstones: [], locks: [], schemaVersion: 0, parseError: null }
   if (typeof blockText !== 'string' || blockText.length === 0) return empty
   const lockMatch = LOCK_LINE.exec(blockText)
   const locks = lockMatch === null
     ? []
     : lockMatch[1].split(',').map((value) => value.trim()).filter((value) => value.length > 0)
+  const schemaVersion = detectSchema(blockText)
   let data
   try {
     data = parseYaml(blockText)
-  } catch {
-    return { ...empty, found: true, locks }
+  } catch (error) {
+    // A block that cannot be parsed is NOT an empty model: callers must refuse
+    // to write instead of replacing it with whatever their draft contains.
+    return { ...empty, found: true, locks, schemaVersion, parseError: messageOf(error) }
   }
-  if (!Array.isArray(data)) return { ...empty, found: true, locks }
+  if (!Array.isArray(data)) {
+    return { ...empty, found: true, locks, schemaVersion, parseError: 'the managed block is not a top-level YAML sequence' }
+  }
   const presets = []
   const tombstones = []
   const seen = new Set()
@@ -307,7 +339,12 @@ export function parseBlock(blockText) {
       for (const row of patch.insert) {
         if (row === null || typeof row !== 'object') continue
         if (typeof row.name !== 'string' || row.name.length === 0) continue
-        const preset = presetOf(row.config, typeof row.id === 'string' ? row.id : `${ROW_PREFIX}${row.config?.id ?? ''}`, false)
+        const preset = presetOf(
+          row.config,
+          typeof row.id === 'string' ? row.id : `${ROW_PREFIX}${row.config?.id ?? ''}`,
+          false,
+          extraKeysOf(row, ROW_WRAPPER_KEYS),
+        )
         if (preset === null || seen.has(preset.id)) continue
         seen.add(preset.id)
         presets.push(preset)
@@ -319,12 +356,12 @@ export function parseBlock(blockText) {
       if (!tombstones.includes(patch.id)) tombstones.push(patch.id)
       continue
     }
-    const preset = presetOf(patch.config, patch.id, true)
+    const preset = presetOf(patch.config, patch.id, true, extraKeysOf(patch, ROW_WRAPPER_KEYS))
     if (preset === null || seen.has(preset.id)) continue
     seen.add(preset.id)
     presets.push(preset)
   }
-  return { found: true, presets, tombstones, locks }
+  return { found: true, presets, tombstones, locks, schemaVersion, parseError: null }
 }
 
 /** Presets declared inside a managed block, in declaration order. */
@@ -338,41 +375,61 @@ function presetConfig(preset) {
   if (typeof preset.description === 'string' && preset.description.length > 0) config.description = preset.description
   if (typeof preset.order === 'number' && Number.isFinite(preset.order)) config.order = preset.order
   config.plugins = Array.isArray(preset.plugins) ? preset.plugins : []
+  if (preset.extra !== null && typeof preset.extra === 'object' && !Array.isArray(preset.extra)) {
+    for (const [key, value] of Object.entries(preset.extra)) {
+      if (PRESET_CONFIG_KEYS.has(key) || value === undefined) continue
+      config[key] = value
+    }
+  }
   return config
+}
+
+function rowWithExtra(row, wrapperExtra) {
+  if (wrapperExtra === null || typeof wrapperExtra !== 'object' || Array.isArray(wrapperExtra)) return row
+  const result = {}
+  for (const [key, value] of Object.entries(wrapperExtra)) {
+    if (ROW_WRAPPER_KEYS.has(key) || value === undefined) continue
+    result[key] = value
+  }
+  return { ...result, ...row }
 }
 
 /** Render a managed model back into a block; an empty model removes it. */
 export function buildBlock(model) {
-  const presets = Array.isArray(model) ? model : (model?.presets ?? [])
-  const tombstones = Array.isArray(model?.tombstones) ? model.tombstones : []
-  const locks = Array.isArray(model?.locks) ? model.locks.filter((id) => typeof id === 'string' && id.length > 0) : []
+  const normalized = normalizeModel(model)
+  // Writes always migrate to the version this build writes.
+  const { model: current } = migrateModel(normalized, normalized.schemaVersion, CURRENT_SCHEMA_VERSION)
+  const presets = current.presets
+  const tombstones = current.tombstones
+  const locks = current.locks
   if (presets.length === 0 && tombstones.length === 0 && locks.length === 0) return ''
-  const lines = [BEGIN]
+  const lines = [BEGIN, `# schema: ${current.schemaVersion}`]
   if (locks.length > 0) lines.push(`# locks: ${locks.join(', ')}`)
   const created = presets.filter((preset) => preset.adopted !== true)
   if (created.length > 0) {
     lines.push('- insert:')
     for (const preset of created) {
-      lines.push(...emitListItem({
+      lines.push(...emitListItem(rowWithExtra({
         id: `${ROW_PREFIX}${preset.id}`,
         name: AGENT_PRESET,
         config: presetConfig(preset),
-      }, 4))
+      }, preset.wrapperExtra), 4))
     }
   }
   for (const preset of presets.filter((candidate) => candidate.adopted === true)) {
     if (typeof preset.rowId !== 'string' || preset.rowId.length === 0) continue
-    lines.push(...emitListItem({
+    lines.push(...emitListItem(rowWithExtra({
       id: preset.rowId,
       name: AGENT_PRESET,
       config: presetConfig(preset),
-    }, 0))
+    }, preset.wrapperExtra), 0))
   }
   for (const rowId of tombstones) {
     lines.push(...emitListItem({ id: rowId, disabled: true }, 0))
   }
   return `${lines.join('\n')}\n`
 }
+
 
 /** Structured value cleaning: loader JS expressions become `{ __js }`. */
 export function cleanValue(value, depth = 0) {

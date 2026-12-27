@@ -6,7 +6,7 @@
  * preset an ordinary `@deepseek-ai/dsh-agent-preset` declaration in the marked
  * managed block of `cordis.patch.yml`.
  */
-import { readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -22,13 +22,14 @@ import {
   cleanValue,
   extractBlock,
   findOrphanBlock,
-  insertBeginMarker,
   locateBlock,
   parseBlock,
   replaceBlock,
   scanModule,
   validatePresets,
 } from './lib/patch.mjs'
+import { CURRENT_SCHEMA_VERSION, modelWriteError, pendingMigrations } from './lib/schema.mjs'
+import { withPatchLock, writePatchAtomic } from './lib/store.mjs'
 import { deleteModeOf, duplicateDeclaration, readBuiltInPreset, readRegistryDocument, shippedPresetIds } from './lib/presets.mjs'
 import { healthSummary, leafRows, presetDrift } from './lib/health.mjs'
 import { cleanupCandidates, invalidModulesFromIssues, pruneInvalidRows } from './lib/cleanup.mjs'
@@ -500,17 +501,6 @@ function assertWritablePatch(text) {
   }
 }
 
-async function writePatch(path, text) {
-  const temporary = join(dirname(path), `.preset-studio-${process.pid}-${Date.now()}.tmp`)
-  try {
-    await writeFile(temporary, text, { encoding: 'utf8', mode: 0o600 })
-    await rename(temporary, path)
-  } catch (error) {
-    await rm(temporary, { force: true }).catch(() => {})
-    throw error
-  }
-}
-
 async function listRegistryPresets(ctx) {
   const presets = ctx.get('agentPresets')
   if (presets === undefined || typeof presets.list !== 'function') return []
@@ -838,6 +828,7 @@ async function buildState(ctx, config) {
     profile: profileFacts(ctx),
     config: { sidebarEntry: config?.sidebarEntry !== false },
     revision: blockRevision(extractBlock(text) ?? ''),
+    lifecycle: lifecycleOf(model),
     // broken = the patch still carries one of the block markers without the
     // other (usually another tool dropped the BEGIN line): the rows below are
     // no longer managed, and saving would declare the same row ids twice.
@@ -1013,7 +1004,7 @@ async function applyAndReconcile(ctx, path, previous, nextBlock) {
 /** Write already-rendered patch text, reconcile the profile, roll back on failure. */
 async function applyTextAndReconcile(ctx, path, previous, nextText) {
   assertWritablePatch(nextText)
-  await writePatch(path, nextText)
+  await writePatchAtomic(path, nextText, { backup: true })
   const revision = blockRevision(extractBlock(nextText) ?? '')
   const hmr = ctx.get('hmr')
   if (hmr === undefined || typeof hmr.reconcileProfile !== 'function' || typeof hmr.runExclusive !== 'function') {
@@ -1040,7 +1031,9 @@ async function applyTextAndReconcile(ctx, path, previous, nextText) {
   } catch (error) {
     let rolledBack = false
     try {
-      await writePatch(path, previous)
+      // Rollback restores the pre-change text without overwriting the
+      // recovery copy written before this transaction.
+      await writePatchAtomic(path, previous, { backup: false })
       await hmr.runExclusive(() => hmr.reconcileProfile())
       rolledBack = true
     } catch {
@@ -1055,83 +1048,113 @@ async function applyTextAndReconcile(ctx, path, previous, nextText) {
   }
 }
 
+/** Schema facts for `/state`; never throws, so a damaged block stays visible. */
+function lifecycleOf(model) {
+  const schemaVersion = Number.isInteger(model?.schemaVersion) ? model.schemaVersion : 0
+  return {
+    schemaVersion,
+    latestSchemaVersion: CURRENT_SCHEMA_VERSION,
+    pendingMigrations: pendingMigrations(schemaVersion),
+    ...(typeof model?.parseError === 'string' && model.parseError.length > 0 ? { parseError: model.parseError } : {}),
+  }
+}
+
+/** Managed-only extras are carried across a UI save that cannot see them. */
+function carryManagedExtras(prior, incoming) {
+  const carried = {}
+  if (prior === undefined || prior === null) return carried
+  if (incoming?.extra === undefined && prior.extra !== undefined) carried.extra = prior.extra
+  if (incoming?.wrapperExtra === undefined && prior.wrapperExtra !== undefined) carried.wrapperExtra = prior.wrapperExtra
+  return carried
+}
+
 async function savePresets(ctx, config, body) {
   const presets = body?.presets
   const problems = validatePresets(presets)
   if (problems.length > 0) return { ok: false, error: 'invalid preset payload', problems }
   const path = patchPathOf(ctx)
-  const previous = await readPatch(path)
-  try {
-    const parsed = parseYaml(previous)
-    if (parsed !== null && !Array.isArray(parsed)) {
-      return { ok: false, error: 'profile patch is not a top-level YAML array; refusing to write' }
+  return withPatchLock(path, async () => {
+    const previous = await readPatch(path)
+    try {
+      const parsed = parseYaml(previous)
+      if (parsed !== null && !Array.isArray(parsed)) {
+        return { ok: false, error: 'profile patch is not a top-level YAML array; refusing to write' }
+      }
+    } catch (error) {
+      return { ok: false, error: `profile patch is not valid YAML: ${messageOf(error)}` }
     }
-  } catch (error) {
-    return { ok: false, error: `profile patch is not valid YAML: ${messageOf(error)}` }
-  }
-  const previousBlock = extractBlock(previous) ?? ''
-  const conflict = conflictOf(body, previousBlock)
-  if (conflict !== null) return conflict
-  const current = parseBlock(previousBlock)
-  current.tombstones = liveTombstones(ctx, current)
-  const locked = new Set(current.locks)
-  const declarations = presetDeclarations(ctx)
-  const shipped = new Set(shippedPresetIds(shippedPresetDir(ctx)))
-  /**
-   * The Loader row a saved preset overrides, if it edits a declaration another
-   * layer already makes. A preset this plugin created itself keeps its own
-   * `preset-studio-<id>` row and must not take over anything.
-   */
-  const overrideRowOf = (preset) => {
-    const own = current.presets.find((candidate) => candidate.id === preset.id)
-    if (own !== undefined && own.adopted === true && typeof own.rowId === 'string') return own.rowId
-    if (typeof preset.overrideRowId === 'string' && preset.overrideRowId.length > 0) return preset.overrideRowId
-    return undefined
-  }
-  const tombstones = [...current.tombstones]
-  const removed = []
-  const merged = []
-  for (const incoming of presets) {
-    if (locked.has(incoming.id)) {
+    const previousBlock = extractBlock(previous) ?? ''
+    const current = parseBlock(previousBlock)
+    const blocked = modelWriteError(current)
+    if (blocked !== null) return { ok: false, error: blocked }
+    const conflict = conflictOf(body, previousBlock)
+    if (conflict !== null) return conflict
+    current.tombstones = liveTombstones(ctx, current)
+    const locked = new Set(current.locks)
+    const declarations = presetDeclarations(ctx)
+    const shipped = new Set(shippedPresetIds(shippedPresetDir(ctx)))
+    /**
+     * The Loader row a saved preset overrides, if it edits a declaration another
+     * layer already makes. A preset this plugin created itself keeps its own
+     * `preset-studio-<id>` row and must not take over anything.
+     */
+    const overrideRowOf = (preset) => {
+      const own = current.presets.find((candidate) => candidate.id === preset.id)
+      if (own !== undefined && own.adopted === true && typeof own.rowId === 'string') return own.rowId
+      if (typeof preset.overrideRowId === 'string' && preset.overrideRowId.length > 0) return preset.overrideRowId
+      return undefined
+    }
+    const tombstones = [...current.tombstones]
+    const removed = []
+    const merged = []
+    for (const incoming of presets) {
       const own = current.presets.find((candidate) => candidate.id === incoming.id)
-      if (own !== undefined) {
+      if (locked.has(incoming.id)) {
+        if (own !== undefined) {
+          merged.push(own)
+          continue
+        }
+      }
+      const preserved = carryManagedExtras(own, incoming)
+      const rowId = overrideRowOf(incoming)
+      if (rowId !== undefined) {
+        const preset = await materializeShippedExpressions(ctx, incoming)
+        merged.push({ ...preset, ...preserved, adopted: true, rowId })
+        continue
+      }
+      // Creating a preset may not reuse an id another layer already declares: the
+      // second declaration fails to register (`Duplicate agent preset`) and the
+      // preset disappears from every selection surface.
+      const declared = (declarations.byId.get(incoming.id) ?? []).filter((entry) => entry.rowId !== `${ROW_PREFIX}${incoming.id}`)
+      const collision = declared[0] ?? (shipped.has(incoming.id) ? { rowId: `preset-${incoming.id}` } : undefined)
+      if (collision !== undefined) {
+        return {
+          ok: false,
+          error: `preset id "${incoming.id}" is already declared by ${collision.rowId}; rename this preset or edit that declaration instead`,
+          problems: [`${incoming.id}: duplicate declaration ${collision.rowId}`],
+        }
+      }
+      merged.push({ ...incoming, ...preserved, adopted: false })
+    }
+    for (const own of current.presets) {
+      if (presets.some((preset) => preset.id === own.id)) continue
+      // A locked preset the draft did not submit is kept, never silently removed.
+      if (locked.has(own.id)) {
         merged.push(own)
         continue
       }
+      removed.push(own.id)
+      // Dropping an override restores the declaration another layer made; it is
+      // never tombstoned, because the preset itself was not created here.
     }
-    const rowId = overrideRowOf(incoming)
-    if (rowId !== undefined) {
-      const preset = await materializeShippedExpressions(ctx, incoming)
-      merged.push({ ...preset, adopted: true, rowId })
-      continue
+    const locks = current.locks.filter((id) => !removed.includes(id))
+    const probeProblems = await probePresets(ctx, merged)
+    if (probeProblems.length > 0) {
+      return { ok: false, error: 'preset composition cannot activate', problems: probeProblems }
     }
-    // Creating a preset may not reuse an id another layer already declares: the
-    // second declaration fails to register (`Duplicate agent preset`) and the
-    // preset disappears from every selection surface.
-    const declared = (declarations.byId.get(incoming.id) ?? []).filter((entry) => entry.rowId !== `${ROW_PREFIX}${incoming.id}`)
-    const collision = declared[0] ?? (shipped.has(incoming.id) ? { rowId: `preset-${incoming.id}` } : undefined)
-    if (collision !== undefined) {
-      return {
-        ok: false,
-        error: `preset id "${incoming.id}" is already declared by ${collision.rowId}; rename this preset or edit that declaration instead`,
-        problems: [`${incoming.id}: duplicate declaration ${collision.rowId}`],
-      }
-    }
-    merged.push({ ...incoming, adopted: false })
-  }
-  for (const own of current.presets) {
-    if (presets.some((preset) => preset.id === own.id)) continue
-    removed.push(own.id)
-    // Dropping an override restores the declaration another layer made; it is
-    // never tombstoned, because the preset itself was not created here.
-  }
-  const locks = current.locks.filter((id) => !removed.includes(id))
-  const probeProblems = await probePresets(ctx, merged)
-  if (probeProblems.length > 0) {
-    return { ok: false, error: 'preset composition cannot activate', problems: probeProblems }
-  }
-  const nextBlock = buildBlock({ presets: merged, tombstones, locks })
-  return applyAndReconcile(ctx, path, previous, nextBlock)
+    const nextBlock = buildBlock({ schemaVersion: current.schemaVersion, presets: merged, tombstones, locks })
+    return applyAndReconcile(ctx, path, previous, nextBlock)
+  })
 }
 
 /**
@@ -1151,35 +1174,39 @@ async function deletePreset(ctx, body) {
   const id = body?.id
   if (typeof id !== 'string' || id.length === 0) return { ok: false, error: 'id is required' }
   const path = patchPathOf(ctx)
-  const previous = await readPatch(path)
-  const previousBlock = extractBlock(previous) ?? ''
-  const conflict = conflictOf(body, previousBlock)
-  if (conflict !== null) return conflict
-  const model = parseBlock(previousBlock)
-  model.tombstones = liveTombstones(ctx, model)
-  if (model.locks.includes(id)) return { ok: false, error: 'preset is locked; unlock it first' }
-  const own = model.presets.find((preset) => preset.id === id)
-  const declarations = presetDeclarations(ctx)
-  const external = (declarations.byId.get(id) ?? []).filter((entry) => own?.adopted !== true || entry.rowId !== own.rowId)
-  const mode = typeof body?.mode === 'string' && body.mode.length > 0
-    ? body.mode
-    : deleteModeOf({ managed: own !== undefined, overridden: own?.adopted === true })
-  if (mode === 'delete' || mode === 'revert') {
-    if (own === undefined) {
-      return { ok: false, error: `${id} is not managed by the preset workshop; use mode "disable" to turn off a declaration another layer makes` }
+  return withPatchLock(path, async () => {
+    const previous = await readPatch(path)
+    const previousBlock = extractBlock(previous) ?? ''
+    const model = parseBlock(previousBlock)
+    const blocked = modelWriteError(model)
+    if (blocked !== null) return { ok: false, error: blocked }
+    const conflict = conflictOf(body, previousBlock)
+    if (conflict !== null) return conflict
+    model.tombstones = liveTombstones(ctx, model)
+    if (model.locks.includes(id)) return { ok: false, error: 'preset is locked; unlock it first' }
+    const own = model.presets.find((preset) => preset.id === id)
+    const declarations = presetDeclarations(ctx)
+    const external = (declarations.byId.get(id) ?? []).filter((entry) => own?.adopted !== true || entry.rowId !== own.rowId)
+    const mode = typeof body?.mode === 'string' && body.mode.length > 0
+      ? body.mode
+      : deleteModeOf({ managed: own !== undefined, overridden: own?.adopted === true })
+    if (mode === 'delete' || mode === 'revert') {
+      if (own === undefined) {
+        return { ok: false, error: `${id} is not managed by the preset workshop; use mode "disable" to turn off a declaration another layer makes` }
+      }
+      model.presets = model.presets.filter((preset) => preset.id !== id)
+    } else if (mode === 'disable') {
+      const rowId = own?.adopted === true
+        ? own.rowId
+        : (external[0]?.rowId ?? (own === undefined ? `preset-${id}` : `${ROW_PREFIX}${own.id}`))
+      if (own !== undefined) model.presets = model.presets.filter((preset) => preset.id !== id)
+      if (typeof rowId === 'string' && rowId.length > 0 && !model.tombstones.includes(rowId)) model.tombstones.push(rowId)
+    } else {
+      return { ok: false, error: `unknown delete mode: ${mode}` }
     }
-    model.presets = model.presets.filter((preset) => preset.id !== id)
-  } else if (mode === 'disable') {
-    const rowId = own?.adopted === true
-      ? own.rowId
-      : (external[0]?.rowId ?? (own === undefined ? `preset-${id}` : `${ROW_PREFIX}${own.id}`))
-    if (own !== undefined) model.presets = model.presets.filter((preset) => preset.id !== id)
-    if (typeof rowId === 'string' && rowId.length > 0 && !model.tombstones.includes(rowId)) model.tombstones.push(rowId)
-  } else {
-    return { ok: false, error: `unknown delete mode: ${mode}` }
-  }
-  model.locks = model.locks.filter((lockId) => lockId !== id)
-  return applyAndReconcile(ctx, path, previous, buildBlock(model))
+    model.locks = model.locks.filter((lockId) => lockId !== id)
+    return applyAndReconcile(ctx, path, previous, buildBlock(model))
+  })
 }
 
 /**
@@ -1189,6 +1216,8 @@ async function deletePreset(ctx, body) {
  * `delete` removes the preset itself (delete / revert an override / disable a
  * declaration another layer makes), mirroring deletePreset's three modes.
  * Locked presets are always skipped. Nothing is ever migrated or regenerated.
+ * `dryRun: true` computes the same changed/skipped lists and runs the same
+ * validation, including probes, but never writes.
  */
 async function cleanupPresets(ctx, config, body) {
   const mode = body?.mode
@@ -1199,92 +1228,114 @@ async function cleanupPresets(ctx, config, body) {
     ? [...new Set(body.ids.filter((id) => typeof id === 'string' && id.length > 0))]
     : []
   if (ids.length === 0) return { ok: false, error: 'ids must be a non-empty array of preset ids' }
+  const dryRun = body?.dryRun === true
   const path = patchPathOf(ctx)
-  const previous = await readPatch(path)
-  const previousBlock = extractBlock(previous) ?? ''
-  const conflict = conflictOf(body, previousBlock)
-  if (conflict !== null) return conflict
-  const model = parseBlock(previousBlock)
-  model.tombstones = liveTombstones(ctx, model)
-  const built = await buildState(ctx, config)
-  const presetById = new Map(built.presets.map((preset) => [preset.id, preset]))
-  const healthById = new Map()
-  for (const entry of built.health.entries) {
-    if (!healthById.has(entry.id)) healthById.set(entry.id, entry)
-  }
-  const changed = []
-  const skipped = []
-  if (mode === 'prune') {
-    const candidateById = new Map(built.cleanup.candidates.map((candidate) => [candidate.id, candidate]))
-    const probeList = []
-    for (const id of ids) {
-      const preset = presetById.get(id)
-      if (preset === undefined) { skipped.push({ id, reason: 'missing' }); continue }
-      if (preset.locked === true) { skipped.push({ id, reason: 'locked' }); continue }
-      if (preset.editable === false) { skipped.push({ id, reason: 'not-editable' }); continue }
-      const candidate = candidateById.get(id)
-      if (candidate === undefined) { skipped.push({ id, reason: 'already-clean' }); continue }
-      const invalid = invalidModulesFromIssues(healthById.get(id)?.issues)
-      const plan = pruneInvalidRows(preset.plugins, invalid)
-      const own = model.presets.find((entry) => entry.id === id)
-      let writtenPlugins = plan.plugins
-      if (own !== undefined) {
-        own.plugins = plan.plugins
-      } else {
-        const meta = {}
-        if (typeof preset.name === 'string' && preset.name.length > 0) meta.name = preset.name
-        if (typeof preset.description === 'string' && preset.description.length > 0) meta.description = preset.description
-        if (typeof preset.order === 'number' && Number.isFinite(preset.order)) meta.order = preset.order
-        const entry = { id, ...meta, plugins: plan.plugins, overrideRowId: preset.rowId }
-        if (shippedPresetIds(shippedPresetDir(ctx)).includes(id)) {
-          writtenPlugins = (await materializeShippedExpressions(ctx, entry)).plugins
+  return withPatchLock(path, async () => {
+    const previous = await readPatch(path)
+    const previousBlock = extractBlock(previous) ?? ''
+    const model = parseBlock(previousBlock)
+    const blocked = modelWriteError(model)
+    if (blocked !== null) return { ok: false, error: blocked }
+    const conflict = conflictOf(body, previousBlock)
+    if (conflict !== null) return conflict
+    model.tombstones = liveTombstones(ctx, model)
+    const built = await buildState(ctx, config)
+    const presetById = new Map(built.presets.map((preset) => [preset.id, preset]))
+    const healthById = new Map()
+    for (const entry of built.health.entries) {
+      if (!healthById.has(entry.id)) healthById.set(entry.id, entry)
+    }
+    const changed = []
+    const skipped = []
+    if (mode === 'prune') {
+      const candidateById = new Map(built.cleanup.candidates.map((candidate) => [candidate.id, candidate]))
+      const probeList = []
+      for (const id of ids) {
+        const preset = presetById.get(id)
+        if (preset === undefined) { skipped.push({ id, reason: 'missing' }); continue }
+        if (preset.locked === true) { skipped.push({ id, reason: 'locked' }); continue }
+        if (preset.editable === false) { skipped.push({ id, reason: 'not-editable' }); continue }
+        const candidate = candidateById.get(id)
+        if (candidate === undefined) { skipped.push({ id, reason: 'already-clean' }); continue }
+        const invalid = invalidModulesFromIssues(healthById.get(id)?.issues)
+        const plan = pruneInvalidRows(preset.plugins, invalid)
+        const own = model.presets.find((entry) => entry.id === id)
+        let writtenPlugins = plan.plugins
+        if (own !== undefined) {
+          own.plugins = plan.plugins
+        } else {
+          const meta = {}
+          if (typeof preset.name === 'string' && preset.name.length > 0) meta.name = preset.name
+          if (typeof preset.description === 'string' && preset.description.length > 0) meta.description = preset.description
+          if (typeof preset.order === 'number' && Number.isFinite(preset.order)) meta.order = preset.order
+          const entry = { id, ...meta, plugins: plan.plugins, overrideRowId: preset.rowId }
+          if (shippedPresetIds(shippedPresetDir(ctx)).includes(id)) {
+            writtenPlugins = (await materializeShippedExpressions(ctx, entry)).plugins
+          }
+          model.presets.push({ id, ...meta, plugins: writtenPlugins, adopted: true, rowId: preset.rowId })
         }
-        model.presets.push({ id, ...meta, plugins: writtenPlugins, adopted: true, rowId: preset.rowId })
+        changed.push({ id, action: 'prune', rows: plan.removedRows, groups: plan.removedGroups })
+        probeList.push({ id, plugins: writtenPlugins })
       }
-      changed.push({ id, action: 'prune', rows: plan.removedRows, groups: plan.removedGroups })
-      probeList.push({ id, plugins: writtenPlugins })
-    }
-    if (probeList.length > 0) {
-      const problems = await probePresets(ctx, probeList)
-      if (problems.length > 0) return { ok: false, error: 'preset composition cannot activate', problems }
-    }
-  } else {
-    const shipped = new Set(shippedPresetIds(shippedPresetDir(ctx)))
-    for (const id of ids) {
-      const preset = presetById.get(id)
-      if (preset === undefined) { skipped.push({ id, reason: 'missing' }); continue }
-      if (preset.locked === true) { skipped.push({ id, reason: 'locked' }); continue }
-      const own = model.presets.find((entry) => entry.id === id)
-      if (own !== undefined) {
-        const action = own.adopted === true ? 'revert' : 'delete'
-        model.presets = model.presets.filter((entry) => entry.id !== id)
-        model.locks = model.locks.filter((lockId) => lockId !== id)
-        changed.push({ id, action, rows: [], groups: 0 })
-        continue
+      if (probeList.length > 0) {
+        const problems = await probePresets(ctx, probeList)
+        if (problems.length > 0) return { ok: false, error: 'preset composition cannot activate', problems }
       }
-      const shippedPreset = shipped.has(id)
-      const hasRowId = typeof preset.rowId === 'string' && preset.rowId.length > 0
-      if (preset.editable === false || (!hasRowId && !shippedPreset)) {
-        skipped.push({ id, reason: 'not-editable' })
-        continue
+    } else {
+      const shipped = new Set(shippedPresetIds(shippedPresetDir(ctx)))
+      for (const id of ids) {
+        const preset = presetById.get(id)
+        if (preset === undefined) { skipped.push({ id, reason: 'missing' }); continue }
+        if (preset.locked === true) { skipped.push({ id, reason: 'locked' }); continue }
+        const own = model.presets.find((entry) => entry.id === id)
+        if (own !== undefined) {
+          const action = own.adopted === true ? 'revert' : 'delete'
+          model.presets = model.presets.filter((entry) => entry.id !== id)
+          model.locks = model.locks.filter((lockId) => lockId !== id)
+          changed.push({ id, action, rows: [], groups: 0 })
+          continue
+        }
+        const shippedPreset = shipped.has(id)
+        const hasRowId = typeof preset.rowId === 'string' && preset.rowId.length > 0
+        if (preset.editable === false || (!hasRowId && !shippedPreset)) {
+          skipped.push({ id, reason: 'not-editable' })
+          continue
+        }
+        const rowId = hasRowId ? preset.rowId : (shippedPreset ? `preset-${id}` : `${ROW_PREFIX}${id}`)
+        if (model.tombstones.includes(rowId)) {
+          skipped.push({ id, reason: 'already-clean' })
+          continue
+        }
+        model.tombstones.push(rowId)
+        changed.push({ id, action: 'disable', rows: [], groups: 0 })
       }
-      const rowId = hasRowId ? preset.rowId : (shippedPreset ? `preset-${id}` : `${ROW_PREFIX}${id}`)
-      if (!model.tombstones.includes(rowId)) model.tombstones.push(rowId)
-      changed.push({ id, action: 'disable', rows: [], groups: 0 })
     }
-  }
-  if (changed.length === 0) {
-    return {
-      ok: true,
-      mode,
-      changed: [],
-      skipped,
-      revision: blockRevision(previousBlock),
-      applied: false,
-      appliedNow: false,
+    if (changed.length === 0) {
+      return {
+        ok: true,
+        mode,
+        ...(dryRun ? { dryRun: true } : {}),
+        changed: [],
+        skipped,
+        revision: blockRevision(previousBlock),
+        applied: false,
+        appliedNow: false,
+      }
     }
-  }
-  return { ...(await applyAndReconcile(ctx, path, previous, buildBlock(model))), mode, changed, skipped }
+    if (dryRun) {
+      return {
+        ok: true,
+        mode,
+        dryRun: true,
+        changed,
+        skipped,
+        revision: blockRevision(previousBlock),
+        applied: false,
+        appliedNow: false,
+      }
+    }
+    return { ...(await applyAndReconcile(ctx, path, previous, buildBlock(model))), mode, changed, skipped }
+  })
 }
 
 /** Turn a tombstoned declaration back on. */
@@ -1292,20 +1343,24 @@ async function enablePreset(ctx, body) {
   const id = body?.id
   if (typeof id !== 'string' || id.length === 0) return { ok: false, error: 'id is required' }
   const path = patchPathOf(ctx)
-  const previous = await readPatch(path)
-  const previousBlock = extractBlock(previous) ?? ''
-  const conflict = conflictOf(body, previousBlock)
-  if (conflict !== null) return conflict
-  const model = parseBlock(previousBlock)
-  model.tombstones = liveTombstones(ctx, model)
-  const shipped = new Set(shippedPresetIds(shippedPresetDir(ctx)))
-  const rowId = presetDeclarations(ctx).byId.get(id)?.[0]?.rowId
-    ?? (shipped.has(id) ? `preset-${id}` : `${ROW_PREFIX}${id}`)
-  if (!model.tombstones.includes(rowId)) {
-    return { ok: false, error: `no tombstone disables ${id} (row ${rowId})` }
-  }
-  model.tombstones = model.tombstones.filter((candidate) => candidate !== rowId)
-  return applyAndReconcile(ctx, path, previous, buildBlock(model))
+  return withPatchLock(path, async () => {
+    const previous = await readPatch(path)
+    const previousBlock = extractBlock(previous) ?? ''
+    const model = parseBlock(previousBlock)
+    const blocked = modelWriteError(model)
+    if (blocked !== null) return { ok: false, error: blocked }
+    const conflict = conflictOf(body, previousBlock)
+    if (conflict !== null) return conflict
+    model.tombstones = liveTombstones(ctx, model)
+    const shipped = new Set(shippedPresetIds(shippedPresetDir(ctx)))
+    const rowId = presetDeclarations(ctx).byId.get(id)?.[0]?.rowId
+      ?? (shipped.has(id) ? `preset-${id}` : `${ROW_PREFIX}${id}`)
+    if (!model.tombstones.includes(rowId)) {
+      return { ok: false, error: `no tombstone disables ${id} (row ${rowId})` }
+    }
+    model.tombstones = model.tombstones.filter((candidate) => candidate !== rowId)
+    return applyAndReconcile(ctx, path, previous, buildBlock(model))
+  })
 }
 
 /**
@@ -1316,32 +1371,36 @@ async function adoptPreset(ctx, body) {
   const id = body?.id
   if (typeof id !== 'string' || id.length === 0) return { ok: false, error: 'id is required' }
   const path = patchPathOf(ctx)
-  const previous = await readPatch(path)
-  const previousBlock = extractBlock(previous) ?? ''
-  const conflict = conflictOf(body, previousBlock)
-  if (conflict !== null) return conflict
-  const model = parseBlock(previousBlock)
-  model.tombstones = liveTombstones(ctx, model)
-  if (model.locks.includes(id)) return { ok: false, error: 'preset is locked; unlock it first' }
-  if (model.presets.some((preset) => preset.id === id)) return { ok: false, error: 'preset is already managed' }
-  const declaration = presetDeclarations(ctx).byId.get(id)?.[0]
-  if (declaration === undefined) {
-    return { ok: false, error: 'cannot adopt: this preset has no Loader declaration row (it may be registered at runtime)' }
-  }
-  const config = declaration.config ?? {}
-  const plugins = Array.isArray(config.plugins) ? cleanValue(config.plugins) : []
-  const problems = await probePresets(ctx, [{ id, plugins }])
-  if (problems.length > 0) return { ok: false, error: 'preset composition cannot activate', problems }
-  model.presets.push({
-    id,
-    name: typeof config.name === 'string' ? config.name : undefined,
-    description: typeof config.description === 'string' ? config.description : undefined,
-    order: typeof config.order === 'number' ? config.order : undefined,
-    plugins,
-    rowId: declaration.rowId,
-    adopted: true,
+  return withPatchLock(path, async () => {
+    const previous = await readPatch(path)
+    const previousBlock = extractBlock(previous) ?? ''
+    const model = parseBlock(previousBlock)
+    const blocked = modelWriteError(model)
+    if (blocked !== null) return { ok: false, error: blocked }
+    const conflict = conflictOf(body, previousBlock)
+    if (conflict !== null) return conflict
+    model.tombstones = liveTombstones(ctx, model)
+    if (model.locks.includes(id)) return { ok: false, error: 'preset is locked; unlock it first' }
+    if (model.presets.some((preset) => preset.id === id)) return { ok: false, error: 'preset is already managed' }
+    const declaration = presetDeclarations(ctx).byId.get(id)?.[0]
+    if (declaration === undefined) {
+      return { ok: false, error: 'cannot adopt: this preset has no Loader declaration row (it may be registered at runtime)' }
+    }
+    const config = declaration.config ?? {}
+    const plugins = Array.isArray(config.plugins) ? cleanValue(config.plugins) : []
+    const problems = await probePresets(ctx, [{ id, plugins }])
+    if (problems.length > 0) return { ok: false, error: 'preset composition cannot activate', problems }
+    model.presets.push({
+      id,
+      name: typeof config.name === 'string' ? config.name : undefined,
+      description: typeof config.description === 'string' ? config.description : undefined,
+      order: typeof config.order === 'number' ? config.order : undefined,
+      plugins,
+      rowId: declaration.rowId,
+      adopted: true,
+    })
+    return applyAndReconcile(ctx, path, previous, buildBlock(model))
   })
-  return applyAndReconcile(ctx, path, previous, buildBlock(model))
 }
 
 /**
@@ -1374,20 +1433,25 @@ async function materializeShippedExpressions(ctx, preset) {
  *
  * This is the recovery path for damage done by another tool: the rows are
  * provably ours (see findOrphanBlock), so the user does not have to hand-edit
- * YAML. Nothing else in the file is touched, and the write goes through the
- * same reconcile + rollback as a save.
+ * YAML. Nothing else in the file is touched, the write goes through the same
+ * reconcile + rollback as a save, and a legacy block is migrated on the way.
  */
 async function repairBlock(ctx, body) {
   const path = patchPathOf(ctx)
-  const previous = await readPatch(path)
-  const conflict = conflictOf(body, extractBlock(previous) ?? '')
-  if (conflict !== null) return conflict
-  if (findOrphanBlock(previous) === null) {
-    return { ok: false, error: 'nothing to repair: no recognisable managed block is missing its marker' }
-  }
-  const next = insertBeginMarker(previous)
-  if (next === null) return { ok: false, error: 'nothing to repair' }
-  return applyTextAndReconcile(ctx, path, previous, next)
+  return withPatchLock(path, async () => {
+    const previous = await readPatch(path)
+    const previousBlock = extractBlock(previous) ?? ''
+    const model = parseBlock(previousBlock)
+    const blocked = modelWriteError(model)
+    if (blocked !== null) return { ok: false, error: blocked }
+    const conflict = conflictOf(body, previousBlock)
+    if (conflict !== null) return conflict
+    if (findOrphanBlock(previous) === null) {
+      return { ok: false, error: 'nothing to repair: no recognisable managed block is missing its marker' }
+    }
+    const next = replaceBlock(previous, buildBlock(model))
+    return applyTextAndReconcile(ctx, path, previous, next)
+  })
 }
 
 /** Lock or unlock a preset; locked presets are never rewritten. */
@@ -1395,19 +1459,25 @@ async function lockPreset(ctx, body) {
   const id = body?.id
   if (typeof id !== 'string' || id.length === 0) return { ok: false, error: 'id is required' }
   const path = patchPathOf(ctx)
-  const previous = await readPatch(path)
-  const previousBlock = extractBlock(previous) ?? ''
-  const conflict = conflictOf(body, previousBlock)
-  if (conflict !== null) return conflict
-  const model = parseBlock(previousBlock)
-  model.tombstones = liveTombstones(ctx, model)
-  const locked = body?.locked === true
-  model.locks = locked
-    ? [...new Set([...model.locks, id])]
-    : model.locks.filter((lockId) => lockId !== id)
-  const nextBlock = buildBlock(model)
-  const next = replaceBlock(previous, nextBlock)
-  assertWritablePatch(next)
-  await writePatch(path, next)
-  return { ok: true, locked, revision: blockRevision(nextBlock), appliedNow: false }
+  return withPatchLock(path, async () => {
+    const previous = await readPatch(path)
+    const previousBlock = extractBlock(previous) ?? ''
+    const model = parseBlock(previousBlock)
+    const blocked = modelWriteError(model)
+    if (blocked !== null) return { ok: false, error: blocked }
+    const conflict = conflictOf(body, previousBlock)
+    if (conflict !== null) return conflict
+    model.tombstones = liveTombstones(ctx, model)
+    const locked = body?.locked === true
+    model.locks = locked
+      ? [...new Set([...model.locks, id])]
+      : model.locks.filter((lockId) => lockId !== id)
+    const nextBlock = buildBlock(model)
+    const next = replaceBlock(previous, nextBlock)
+    assertWritablePatch(next)
+    // Locks are a comment-only change: no Loader reconcile is needed, and the
+    // existing response shape stays intact.
+    await writePatchAtomic(path, next, { backup: true })
+    return { ok: true, locked, revision: blockRevision(nextBlock), appliedNow: false }
+  })
 }

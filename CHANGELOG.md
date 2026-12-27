@@ -1,5 +1,15 @@
 # 变更记录
 
+## 0.12.0 — 对齐 DSH 设计语言、版本化托管数据生命周期
+
+- **问题（界面）**：工作台长期累积出蓝色渐变、悬浮上移阴影、卡片套卡片、多层描边与高饱和状态色，和 DSH 官方界面的克制语言越走越远；1366px 下左侧预设栏与 332px 右栏同时常驻，编辑区被挤窄；全宽蓝色「新建预设」比保存更抢眼，预设行上「未保存」重复出现，行操作与说明文字争抢注意力。
+- **问题（数据）**：profile 用户补丁层的托管块是用户数据唯一真相，但此前没有显式 schema 版本；新版本写入的未知字段可能被旧界面保存裁掉，损坏块会被当作空模型覆盖；并发保存存在读改写交错，写盘与 reconcile 之间失败没有自动恢复，`/save` 遗漏锁定预设有被当成删除的风险，清理也没有只读预演入口。此外，Windows 上 rename 可能被瞬时共享句柄拒绝而让保存直接失败；UI 冒烟收尾的进程与临时目录清理竞态也可能掩盖真实测试结果。
+- **方案（UI，3673eb1）**：全量样式迁到语义 class 与宿主 `--dsw-alias-*` token，去掉蓝色渐变、悬浮阴影与卡片套卡片，以底色、留白和分隔线分层。顶栏约 60px、官方 segmented 三页导航；标准页左 252px / 右 336px / 中间自适应，容器 ≤1020px 右抽屉改覆盖层、≤880px 顶栏换行。预设列表选中为柔和底＋2px 业务蓝条并去重「未保存」；编辑器去卡片化，大号名称、轻量 meta 行、sticky 保存条；组合/YAML 改下划线页签，行树用分隔线与缩进，次要操作 hover/focus-within 显现、无 hover 触屏常显；插件库固定头部与安静列表项，包卡单一展开按钮并新增 `expandSection`/`collapseSection` 文案。对比页改 4% 轻底＋2px 语义条＋符号，移除父级 opacity；快速设置改居中 760px 无卡片表单；Help、菜单、健康检查与清理统一官方浮层风格。全部功能、存储、接口与既有 UI 文案/ARIA/选择器契约保留。
+- **方案（数据生命周期）**：托管块在 BEGIN 后写入 `# schema: 1`，旧的无版本块检测为 0，显式注册 `0→1` 迁移；`CURRENT_SCHEMA_VERSION = 1`，迁移分步、纯、幂等，写入总是升到当前版本。未来更高版本或损坏块（`parseError`）拒绝所有写路由；`/state` 增加 `lifecycle: { schemaVersion, latestSchemaVersion, pendingMigrations, parseError? }`。未知 preset config 键与行外层未知键经内部 `extra`/`wrapperExtra` 往返保留、不暴露给界面，未知行字段与行 Config 键随 plugins 保留。所有写操作走同进程按路径串行锁（Windows 忽略大小写），写前保留同目录单份 `<patch>.preset-builder.bak`，临时文件＋fsync＋rename 原子替换；reconcile 失败自动回滚并保留备份。`/save` 原样保留被遗漏的锁定预设；cleanup 新增可选 `dryRun: true`，同一套校验/探针，只返回计划、不写盘不生成备份。Windows 写入对 rename 的 EPERM/EACCES/EBUSY/ENOTEMPTY 做有界退避重试（10/25/50/100/200/400/800ms，累计约 1.6s）：只重试 rename，不重写或重新 fsync 临时文件；其他错误立即抛，重试耗尽抛原错误并清理临时文件。
+- **验证**：`bundle/package.json` 与 lock 已升至 0.12.0；`bundle/` 下 `npm run check`（ESLint＋语法，新增 `node --check lib/schema.mjs` 与 `node --check lib/store.mjs`）通过；`node test/unit.mjs` **84 项通过**（原 68＋新 16，即首批 82 项＋Windows rename 重试 2 项），覆盖显式版本与迁移、损坏/更高版本拒写、未知字段往返、备份、写锁与并发、`/state.lifecycle`、锁定遗漏保留、cleanup dryRun、reconcile 回滚，以及瞬时 EPERM 重试不重写临时文件、有界重试与非可重试错误立即失败。完整隔离 UI 冒烟**连续通过**：1366×839、page errors 为空，清理旧预设 prune/delete、对比、快速设置、滚动记忆等全部断言通过；另由 lead 在隔离实例检查 1440×900、1366×839、1024×839 的浅色与深色截图：无横向溢出，主按钮语义色正确。
+- **测试稳定性（9e33b5a）**：`test/ui-smoke.ps1` 收尾时在停止 server 与监听端口的 owner 后 `Wait-Process`，再对临时目录 `Remove-Item` 做有限重试 20×200ms（每次间隔 200ms）；清理异常或失败不再覆盖真实测试结果。
+- **边界**：schema 迁移只指托管块格式版本，**不是旧预设语义迁移**；旧预设继续不做兼容层、不自动迁移/生成/替换包，也不迁移 `config.mode` 等旧配置键，只保留显式清理。写锁仅在单 Host 进程内有效，不提供跨进程锁、全文件 revision、`planId` 或自动 restore API；`.bak` 只有一代、只作恢复副本，不是真相。取舍见 [ADR-0008](docs/adr/0008-versioned-managed-data-lifecycle.md)。
+
 ## 0.11.1 — 冲突判据对齐 DSH 0.4 作用域：官方内置预设不再误报 Host 冲突
 
 - **问题（误报）**：官方内置 `chat` 预设声明了 `- id: tool-registry-native, name: '@deepseek-ai/dsh-tool-registry-native', config: { allow: [web_search, web_fetch] }`，而 Host 当前启用了同 row id、同模块的 `include:tool-registry-native` 行。工坊旧的「Host 冲突」启发式把「预设行与 Host 已启用行同 Loader row id」当成重复注册，于是选中官方 `chat` 时把 `tool-registry-native` 行标红（红色框 + 「Host 冲突」徽标），而官方语义下这是合法的作用域用法。
