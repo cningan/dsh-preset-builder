@@ -632,7 +632,7 @@ window.__ModuleLoader__.load({
         -webkit-font-smoothing: antialiased;
       }
       .ps-root *, .ps-root *::before, .ps-root *::after { box-sizing: border-box; }
-      .ps-root button, .ps-root input, .ps-root textarea, .ps-root select { color: inherit; font-family: inherit; }
+      :where(.ps-root) :where(button, input, textarea, select) { color: inherit; font-family: inherit; }
       .ps-root button { cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, opacity 120ms ease; }
       .ps-root button:disabled { opacity: 0.45; cursor: default; }
       .ps-root input[type="checkbox"] { accent-color: var(--ps-blue); width: 14px; height: 14px; margin: 0; flex: 0 0 auto; }
