@@ -307,6 +307,8 @@ window.__ModuleLoader__.load({
       compareInheritedHint: '行本身为「{declared}」，受祖先组影响后为「{state}」。',
       compareExpand: '展开',
       compareCollapse: '收起',
+      expandSection: '展开',
+      collapseSection: '收起',
       compareField: '字段',
     }
 
@@ -600,211 +602,431 @@ window.__ModuleLoader__.load({
       compareInheritedHint: 'Declared {declared}, effective {state} after an ancestor group.',
       compareExpand: 'Expand',
       compareCollapse: 'Collapse',
+      expandSection: 'Expand',
+      collapseSection: 'Collapse',
       compareField: 'Field',
     }
 
-    const tone = (percent) => `color-mix(in srgb, currentColor ${percent}%, transparent)`
-
     const STYLE_TEXT = `
       .ps-root {
-        --ps-danger: var(--dsw-alias-color-danger, var(--dsw-alias-danger, #dc2626));
-        --ps-warn: var(--dsw-alias-color-warning, var(--dsw-alias-warning, #d97706));
-        --ps-ok: var(--dsw-alias-color-success, var(--dsw-alias-success, #22c55e));
-        background: linear-gradient(180deg, color-mix(in srgb, currentColor 2%, transparent), transparent 180px);
+        --ps-danger: var(--dsw-alias-state-error-primary, #dc2626);
+        --ps-warn: var(--dsw-alias-state-warn-primary, #d97706);
+        --ps-ok: var(--dsw-alias-state-success-primary, #16a34a);
+        --ps-blue: var(--dsw-alias-state-business-primary, #2563eb);
+        --ps-shadow: 0 8px 24px color-mix(in srgb, var(--dsw-alias-bg-mask-1) 35%, transparent), 0 1px 2px color-mix(in srgb, var(--dsw-alias-bg-mask-1) 25%, transparent);
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        min-height: 0;
+        min-width: 0;
+        overflow: hidden;
+        box-sizing: border-box;
+        container-type: inline-size;
+        container-name: ps;
+        color: var(--dsw-alias-label-primary);
+        background: var(--dsw-alias-bg-base);
+        font-family: var(--dsw-font-family, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif);
+        font-size: 13px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
       }
-      .ps-root button { transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease, transform 120ms ease, box-shadow 120ms ease; }
-      .ps-root button:not(:disabled):hover { background-color: color-mix(in srgb, currentColor 8%, transparent); }
+      .ps-root *, .ps-root *::before, .ps-root *::after { box-sizing: border-box; }
+      .ps-root button, .ps-root input, .ps-root textarea, .ps-root select { color: inherit; font-family: inherit; }
+      .ps-root button { cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, opacity 120ms ease; }
       .ps-root button:disabled { opacity: 0.45; cursor: default; }
-      .ps-root button:focus-visible, .ps-root [role="button"]:focus-visible { outline: 2px solid color-mix(in srgb, #4f7cff 70%, transparent); outline-offset: 1px; }
-      .ps-root :focus-visible { outline-color: color-mix(in srgb, currentColor 55%, transparent); }
-      .ps-root input:focus-visible, .ps-root textarea:focus-visible { outline: 2px solid color-mix(in srgb, currentColor 40%, transparent); outline-offset: 0; }
-      .ps-scroll { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, currentColor 20%, transparent) transparent; }
+      .ps-root input[type="checkbox"] { accent-color: var(--ps-blue); width: 14px; height: 14px; margin: 0; flex: 0 0 auto; }
+      .ps-root :focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--ps-blue)); outline-offset: 2px; }
+      .ps-scroll { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--dsw-alias-label-primary) 18%, transparent) transparent; }
       .ps-scroll::-webkit-scrollbar { width: 9px; height: 9px; }
-      .ps-scroll::-webkit-scrollbar-thumb { background: color-mix(in srgb, currentColor 18%, transparent); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+      .ps-scroll::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--dsw-alias-label-primary) 16%, transparent); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
       .ps-scroll::-webkit-scrollbar-track { background: transparent; }
-      .ps-preset { border: 1px solid transparent !important; }
-      .ps-preset:hover { background: color-mix(in srgb, currentColor 6%, transparent) !important; transform: translateY(-1px); }
-      .ps-preset-active { background: color-mix(in srgb, currentColor 7%, transparent) !important; box-shadow: inset 2px 0 0 #4f7cff !important; }
-      .ps-card { transition: border-color 140ms ease, box-shadow 140ms ease; }
-      .ps-card:hover { border-color: color-mix(in srgb, currentColor 24%, transparent); box-shadow: 0 8px 22px color-mix(in srgb, currentColor 7%, transparent); }
-      .ps-row:hover { background-color: color-mix(in srgb, currentColor 8%, transparent); }
-      .ps-sticky { position: sticky; top: 0; z-index: 6; background: var(--dsw-alias-bg-base, Canvas); }
-      .ps-topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; background: color-mix(in srgb, var(--dsw-alias-bg-base, Canvas) 94%, transparent); }
-      .ps-brand { min-width: 0; }
-      .ps-brand .ps-subtitle { max-width: min(300px, 26vw); }
-      .ps-topnav { justify-self: center; min-width: 0; }
-      .ps-actions { justify-self: end; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; flex-wrap: wrap; }
-      @media (max-width: 1040px) {
-        .ps-topbar { grid-template-columns: minmax(0, 1fr) auto; }
-        .ps-topnav { grid-column: 1 / -1; grid-row: 2; }
-        .ps-brand .ps-subtitle { max-width: 52vw; }
+      .ps-code { font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-variant-ligatures: none; }
+      .ps-muted { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 1.5; }
+      .ps-grow { flex: 1 1 auto; min-width: 0; }
+      .ps-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 36px 16px; text-align: center; color: var(--dsw-alias-label-tertiary); font-size: 12.5px; line-height: 1.55; }
+      .ps-loading-view, .ps-error-view { gap: 12px; padding: 24px; justify-content: flex-start; }
+      .ps-root .ps-empty svg { color: var(--dsw-alias-label-tertiary); }
+      /* chips, counters, dots */
+      .ps-chip { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-height: 18px; padding: 1px 7px; border-radius: 999px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-secondary); font-size: 10.5px; font-weight: 500; line-height: 1.45; white-space: nowrap; }
+      .ps-chip-error { background: color-mix(in srgb, var(--ps-danger) 10%, transparent); color: color-mix(in srgb, var(--ps-danger) 82%, var(--dsw-alias-label-primary)); }
+      .ps-chip-warn { background: color-mix(in srgb, var(--ps-warn) 12%, transparent); color: color-mix(in srgb, var(--ps-warn) 72%, var(--dsw-alias-label-primary)); }
+      .ps-chip-info { background: color-mix(in srgb, var(--ps-blue) 9%, transparent); color: var(--ps-blue); }
+      .ps-count { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px; background: color-mix(in srgb, var(--ps-danger) 12%, transparent); color: color-mix(in srgb, var(--ps-danger) 82%, var(--dsw-alias-label-primary)); font-size: 10.5px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+      .ps-count-neutral { background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-secondary); }
+      .ps-dot { width: 6px; height: 6px; border-radius: 999px; flex: 0 0 auto; background: currentColor; }
+      .ps-dot-danger { background: var(--ps-danger); }
+      .ps-state-dot { width: 7px; height: 7px; border-radius: 999px; flex: 0 0 auto; background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--dsw-alias-label-primary) 26%, transparent); }
+      .ps-state-dot[data-state="enabled"] { background: var(--ps-ok); box-shadow: none; }
+      .ps-state-dot[data-state="conditional"] { background: var(--ps-warn); box-shadow: none; }
+      /* buttons */
+      .ps-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: var(--dsw-radius-sm, 8px); border: 1px solid var(--dsw-alias-border-l3); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-size: 12.5px; font-weight: 500; line-height: 1; white-space: nowrap; text-decoration: none; }
+      .ps-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+      .ps-btn-primary { border-color: transparent; background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-inverted); font-weight: 600; }
+      .ps-btn-primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
+      .ps-btn-ghost { border-color: transparent; background: transparent; color: var(--dsw-alias-label-secondary); }
+      .ps-btn-ghost:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+      .ps-btn-danger { border-color: color-mix(in srgb, var(--ps-danger) 35%, transparent); background: transparent; color: color-mix(in srgb, var(--ps-danger) 82%, var(--dsw-alias-label-primary)); }
+      .ps-btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--ps-danger) 8%, transparent); }
+      .ps-btn-danger[data-confirm="true"] { border-color: var(--ps-danger); background: color-mix(in srgb, var(--ps-danger) 10%, transparent); }
+      .ps-btn-sm { min-height: 28px; padding: 0 9px; font-size: 12px; border-radius: var(--dsw-radius-sm, 8px); }
+      .ps-icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 32px; height: 32px; padding: 0; border: none; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: var(--dsw-alias-label-secondary); flex: 0 0 auto; }
+      .ps-icon-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+      .ps-icon-btn[aria-expanded="true"], .ps-icon-btn[aria-pressed="true"] { background: var(--dsw-alias-button-ghost-active-fill); color: var(--dsw-alias-label-primary); }
+      .ps-icon-btn-sm { width: 26px; height: 26px; border-radius: var(--dsw-radius-xs, 6px); }
+      .ps-health-toggle, .ps-cleanup-toggle { width: auto; min-width: 32px; padding: 0 7px; }
+      .ps-help-label { font-weight: 500; }
+      /* form controls */
+      .ps-input, .ps-select, .ps-textarea { display: block; width: 100%; min-width: 0; height: 34px; padding: 0 10px; border-radius: var(--dsw-radius-md, 12px); border: 1px solid var(--dsw-alias-border-l4); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 1.4; box-sizing: border-box; }
+      .ps-select { padding-right: 6px; }
+      .ps-textarea { height: auto; min-height: 96px; padding: 9px 11px; font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 12px; line-height: 1.6; resize: vertical; }
+      .ps-input::placeholder, .ps-textarea::placeholder, .ps-search::placeholder { color: var(--dsw-alias-label-tertiary); }
+      .ps-input:hover, .ps-select:hover, .ps-textarea:hover { border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 26%, transparent); }
+      .ps-root .ps-input:focus, .ps-root .ps-select:focus, .ps-root .ps-textarea:focus, .ps-root .ps-name-input:focus, .ps-root .ps-desc-input:focus, .ps-root .ps-meta-input:focus, .ps-root .ps-order-input:focus, .ps-root .ps-search:focus { outline: none; border-color: var(--dsw-alias-border-selected); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ps-blue) 16%, transparent); }
+      .ps-field-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .ps-btn-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .ps-subpanel { display: flex; flex-direction: column; gap: 10px; margin: 0 0 10px; padding: 12px 14px 14px; border-radius: var(--dsw-radius-md, 12px); border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-module-platform); }
+      .ps-subpanel-title { font-size: 12.5px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+      .ps-subpanel-hint { font-size: 12px; line-height: 1.55; color: var(--dsw-alias-label-tertiary); }
+      /* help + tooltip */
+      .ps-help { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l3); color: var(--dsw-alias-label-tertiary); font-size: 10px; font-weight: 600; line-height: 1; cursor: help; flex: 0 0 auto; opacity: 0.85; }
+      .ps-help:hover { opacity: 1; background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+      .ps-tip { position: fixed; z-index: 1000; width: 300px; max-width: calc(100% - 16px); max-height: 340px; overflow: auto; padding: 12px 14px; border-radius: var(--dsw-radius-lg, 16px); background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l2); box-shadow: var(--ps-shadow); font-size: 12px; line-height: 1.6; color: var(--dsw-alias-label-primary); animation: ps-fade 120ms ease; }
+      .ps-tip-title { font-weight: 600; margin-bottom: 4px; }
+      .ps-tip-list { display: flex; flex-direction: column; gap: 6px; }
+      .ps-tip-foot { margin-top: 4px; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 1.55; }
+      @keyframes ps-fade { from { opacity: 0; } to { opacity: 1; } }
+      .ps-term { font-weight: 600; }
+      .ps-term-tool, .ps-term-skill, .ps-term-persona { color: inherit; }
+      /* segmented control */
+      .ps-seg { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: var(--dsw-radius-md, 12px); background: var(--dsw-alias-bg-module-platform); }
+      .ps-seg button { border: none; background: transparent; border-radius: var(--dsw-radius-sm, 8px); padding: 5px 12px; font-size: 12.5px; font-weight: 500; line-height: 1.35; color: var(--dsw-alias-label-secondary); white-space: nowrap; }
+      .ps-seg button:hover { color: var(--dsw-alias-label-primary); }
+      .ps-seg button[data-active="true"] { background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-weight: 600; box-shadow: 0 0 0 1px var(--dsw-alias-border-l1), 0 1px 2px color-mix(in srgb, var(--dsw-alias-bg-mask-1) 30%, transparent); }
+      .ps-seg-sm button { padding: 4px 10px; font-size: 12px; }
+      /* top bar */
+      .ps-topbar { flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px 12px; min-height: 60px; padding: 10px 20px; border-bottom: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-base); }
+      .ps-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+      .ps-logo { width: 32px; height: 32px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--dsw-radius-md, 12px); background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-primary); }
+      .ps-title { margin: 0; min-width: 0; font-size: 16px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; color: var(--dsw-alias-label-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .ps-topnav { justify-self: center; min-width: 0; max-width: 100%; }
+      .ps-topnav .ps-seg button { padding: 6px 16px; font-size: 13px; }
+      .ps-actions { justify-self: end; display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; flex-wrap: wrap; }
+      .ps-profile { display: inline-flex; align-items: center; gap: 5px; max-width: 170px; height: 24px; padding: 0 8px; border-radius: 999px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-tertiary); font-size: 11px; white-space: nowrap; overflow: hidden; }
+      .ps-profile-dot { width: 5px; height: 5px; border-radius: 999px; background: currentColor; opacity: 0.6; flex: 0 0 auto; }
+      .ps-profile-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ps-design-notes { font-size: 12px; }
+      /* banners + panels */
+      .ps-banner { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; margin: 10px 20px 0; padding: 9px 12px; border-radius: var(--dsw-radius-md, 12px); border: 1px solid color-mix(in srgb, var(--ps-warn) 24%, transparent); border-left: 3px solid var(--ps-warn); background: color-mix(in srgb, var(--ps-warn) 6%, transparent); color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 1.5; }
+      .ps-panel { flex: 0 0 auto; position: relative; z-index: 35; display: flex; flex-direction: column; gap: 10px; margin: 10px 20px 0; padding: 14px 16px; border-radius: var(--dsw-radius-lg, 16px); border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-base); box-shadow: var(--ps-shadow); }
+      .ps-panel-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 24px; }
+      .ps-panel-title { font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+      .ps-panel-hint { font-size: 12px; line-height: 1.55; color: var(--dsw-alias-label-tertiary); }
+      .ps-panel-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .ps-panel-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+      .ps-health-entry { display: flex; flex-direction: column; gap: 4px; padding: 8px 0 0; border-top: 1px solid var(--dsw-alias-border-l1); }
+      .ps-health-entry-title { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; padding: 0; border: none; background: transparent; font-size: 12.5px; font-weight: 600; color: var(--dsw-alias-label-primary); text-align: left; }
+      .ps-health-entry-title:hover:not(:disabled) { color: var(--ps-blue); background: transparent; }
+      .ps-health-issue { display: flex; align-items: baseline; gap: 6px; font-size: 12px; line-height: 1.55; color: var(--dsw-alias-label-secondary); }
+      .ps-health-issue-error { color: color-mix(in srgb, var(--ps-danger) 80%, var(--dsw-alias-label-primary)); }
+      .ps-health-ok { font-size: 12px; line-height: 1.55; color: var(--dsw-alias-label-tertiary); }
+      .ps-cleanup-list { display: flex; flex-direction: column; gap: 2px; }
+      .ps-cleanup-item { display: flex; align-items: flex-start; gap: 9px; padding: 8px 10px; border-radius: var(--dsw-radius-sm, 8px); border: 1px solid transparent; background: transparent; }
+      .ps-cleanup-item:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .ps-cleanup-item input[type="checkbox"] { margin-top: 3px; }
+      .ps-cleanup-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 auto; }
+      .ps-cleanup-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+      .ps-cleanup-name { padding: 0; border: none; background: transparent; font-size: 12.5px; font-weight: 600; line-height: 1.45; color: var(--dsw-alias-label-primary); text-align: left; }
+      .ps-cleanup-name:hover:not(:disabled) { color: var(--ps-blue); background: transparent; }
+      .ps-cleanup-name[data-locked="true"] { color: var(--dsw-alias-label-secondary); }
+      .ps-cleanup-meta { font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 11px; line-height: 1.5; color: var(--dsw-alias-label-tertiary); word-break: break-word; }
+      .ps-cleanup-meta-warn { font-family: inherit; font-size: 11.5px; color: color-mix(in srgb, var(--ps-warn) 72%, var(--dsw-alias-label-primary)); }
+      .ps-cleanup-meta-danger { font-family: inherit; font-size: 11.5px; color: color-mix(in srgb, var(--ps-danger) 80%, var(--dsw-alias-label-primary)); }
+      .ps-cleanup-dirty, .ps-cleanup-result { margin: 0; }
+      /* alerts */
+      .ps-alert { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--dsw-radius-md, 12px); border: 1px solid var(--dsw-alias-border-l2); border-left: 3px solid var(--dsw-alias-border-l4); background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.55; }
+      .ps-alert-error { border-color: color-mix(in srgb, var(--ps-danger) 22%, transparent); border-left-color: var(--ps-danger); background: color-mix(in srgb, var(--ps-danger) 5%, transparent); color: var(--dsw-alias-label-primary); }
+      .ps-alert-warn { border-color: color-mix(in srgb, var(--ps-warn) 24%, transparent); border-left-color: var(--ps-warn); background: color-mix(in srgb, var(--ps-warn) 6%, transparent); color: var(--dsw-alias-label-primary); }
+      .ps-alert-success { border-color: color-mix(in srgb, var(--ps-ok) 24%, transparent); border-left-color: var(--ps-ok); background: color-mix(in srgb, var(--ps-ok) 6%, transparent); color: var(--dsw-alias-label-primary); }
+      .ps-alert-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+      .ps-alert-title { font-weight: 600; color: var(--dsw-alias-label-primary); }
+      .ps-alert-text { font-size: 11.5px; line-height: 1.55; color: var(--dsw-alias-label-secondary); }
+      .ps-alert-line { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 11.5px; line-height: 1.5; }
+      .ps-alert-code { font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 11px; color: var(--dsw-alias-label-secondary); word-break: break-all; }
+      /* workbench columns */
+      .ps-body { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; position: relative; }
+      .ps-col { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; scrollbar-gutter: stable; }
+      .ps-left { flex: 0 0 252px; width: 252px; padding: 0 12px 0 16px; border-right: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-base); }
+      .ps-middle { flex: 1 1 auto; padding: 0 24px; background: var(--dsw-alias-bg-base); }
+      .ps-right { flex: 0 0 336px; width: 336px; padding: 0 16px 0 14px; border-left: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-base); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+      .ps-page { flex: 1 1 auto; padding: 0; }
+      /* preset column */
+      .ps-preset-col { display: flex; flex-direction: column; gap: 14px; padding: 12px 0 20px; }
+      .ps-sticky { position: sticky; top: 0; z-index: 6; padding: 2px 0 8px; background: var(--dsw-alias-bg-base); }
+      .ps-new { width: 100%; min-height: 36px; }
+      .ps-menu { position: absolute; top: 100%; left: 0; right: 0; z-index: 60; margin-top: 2px; padding: 6px; display: flex; flex-direction: column; gap: 1px; max-height: min(50vh, 420px); overflow-y: auto; background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg, 16px); box-shadow: var(--ps-shadow); }
+      .ps-menu-item { display: block; width: 100%; padding: 7px 10px; border: none; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 1.45; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .ps-menu-item:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+      .ps-menu-title { margin: 6px 2px 2px; padding: 6px 8px 2px; border-top: 1px solid var(--dsw-alias-border-l1); font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--dsw-alias-label-tertiary); }
+      .ps-preset-section { display: flex; flex-direction: column; gap: 2px; }
+      .ps-section-head { display: flex; align-items: center; gap: 5px; margin: 0 4px 4px; padding: 0 2px; min-height: 22px; }
+      .ps-section-title { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; line-height: 1.4; color: var(--dsw-alias-label-tertiary); }
+      .ps-section-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: none; background: transparent; text-align: left; cursor: pointer; }
+      .ps-section-toggle:hover:not(:disabled) { color: var(--dsw-alias-label-primary); background: transparent; }
+      .ps-preset { position: relative; display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 10px 12px; border: 1px solid transparent; border-radius: var(--dsw-radius-md, 12px); background: transparent; color: var(--dsw-alias-label-primary); text-align: left; font-size: 13px; cursor: pointer; }
+      .ps-preset:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .ps-preset-active, .ps-preset-active:hover { background: var(--dsw-alias-bg-module-platform); }
+      .ps-preset-active::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: var(--ps-blue); }
+      .ps-preset-name { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--dsw-alias-label-primary); }
+      .ps-preset-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; line-height: 1.4; color: var(--dsw-alias-label-tertiary); }
+      .ps-preset-code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 11px; color: inherit; }
+      .ps-preset-order { margin-left: auto; flex: 0 0 auto; font-size: 10.5px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+      /* editor header */
+      .ps-editor { display: flex; flex-direction: column; gap: 12px; padding: 14px 0 28px; min-width: 0; }
+      .ps-editor-empty { flex: 1 1 auto; }
+      .ps-editor-head { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+      .ps-name-input { display: block; width: calc(100% + 16px); margin-left: -8px; height: 42px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: var(--dsw-alias-label-primary); font-size: 18px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.35; }
+      .ps-name-input:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .ps-name-input:focus { background: var(--dsw-alias-bg-base); }
+      .ps-editor-title { margin: 0; padding: 6px 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.35; color: var(--dsw-alias-label-primary); }
+      .ps-meta-row { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; min-width: 0; min-height: 28px; }
+      .ps-meta-field { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; max-width: 100%; font-size: 11.5px; color: var(--dsw-alias-label-tertiary); }
+      .ps-meta-label { font-size: 11.5px; color: var(--dsw-alias-label-tertiary); white-space: nowrap; }
+      .ps-meta-code { font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 11.5px; color: var(--dsw-alias-label-secondary); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ps-meta-input { width: 150px; max-width: 100%; height: 28px; padding: 0 7px; border: 1px solid transparent; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: var(--dsw-alias-label-secondary); font-size: 11.5px; }
+      .ps-meta-input:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .ps-meta-input:focus { background: var(--dsw-alias-bg-base); }
+      .ps-order-input { width: 54px; height: 28px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: var(--dsw-alias-label-secondary); font-size: 11.5px; text-align: center; font-variant-numeric: tabular-nums; }
+      .ps-order-input:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .ps-order-input:focus { background: var(--dsw-alias-bg-base); }
+      .ps-meta-action { margin-left: auto; }
+      .ps-desc-input { display: block; width: calc(100% + 16px); margin-left: -8px; min-height: 36px; padding: 7px 8px; border: 1px solid transparent; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: var(--dsw-alias-label-secondary); font-size: 12.5px; line-height: 1.55; resize: vertical; }
+      .ps-desc-input:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .ps-desc-input:focus { background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); }
+      .ps-hint-row { display: flex; align-items: flex-start; gap: 6px; flex-wrap: wrap; font-size: 12px; line-height: 1.55; color: var(--dsw-alias-label-tertiary); }
+      .ps-hint-text { min-width: 0; }
+      /* editor toolbar + tabs */
+      .ps-editor-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; padding: 2px 0; }
+      .ps-tabs { display: inline-flex; align-items: center; gap: 18px; }
+      .ps-tab { position: relative; padding: 6px 2px 8px; border: none; border-radius: 0; background: transparent; font-size: 13px; font-weight: 500; color: var(--dsw-alias-label-tertiary); }
+      .ps-tab:hover:not(:disabled) { color: var(--dsw-alias-label-primary); background: transparent; }
+      .ps-tab[data-active="true"] { color: var(--dsw-alias-label-primary); font-weight: 600; }
+      .ps-tab[data-active="true"]::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--ps-blue); }
+      .ps-toolbar-right { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; min-width: 0; }
+      .ps-target-hint { font-size: 11.5px; color: var(--dsw-alias-label-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+      .ps-savebar { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 48px; padding: 8px 0; margin: 0 0 2px; background: var(--dsw-alias-bg-base); border-bottom: 1px solid var(--dsw-alias-border-l2); }
+      .ps-save-status { font-size: 12px; font-weight: 500; color: var(--dsw-alias-label-secondary); }
+      /* row tree */
+      .ps-tree { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+      .ps-row-wrap { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+      .ps-row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; margin-left: calc(var(--ps-depth, 0) * 14px); padding: 5px 8px 5px 10px; border: none; border-radius: var(--dsw-radius-sm, 8px); background: transparent; font-size: 12.5px; }
+      .ps-row:hover, .ps-row:focus-within { background: var(--dsw-alias-interactive-bg-hover); }
+      .ps-row-warn { background: color-mix(in srgb, var(--ps-warn) 7%, transparent); box-shadow: inset 2px 0 0 var(--ps-warn); }
+      .ps-row-warn:hover { background: color-mix(in srgb, var(--ps-warn) 11%, transparent); }
+      .ps-row-id { flex: 0 1 auto; min-width: 24px; max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+      .ps-row-mod { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 11px; color: var(--dsw-alias-label-tertiary); }
+      .ps-row[data-state="disabled"] .ps-row-id { color: var(--dsw-alias-label-secondary); }
+      .ps-row[data-state="disabled"] .ps-row-mod { color: var(--dsw-alias-label-tertiary); }
+      .ps-row-actions { display: inline-flex; align-items: center; gap: 1px; flex: 0 0 auto; margin-left: auto; }
+      .ps-row-btn { display: inline-flex; align-items: center; justify-content: center; gap: 3px; height: 26px; padding: 0 7px; border: none; border-radius: var(--dsw-radius-xs, 4px); background: transparent; color: var(--dsw-alias-label-secondary); font-size: 11.5px; font-weight: 500; line-height: 1; white-space: nowrap; opacity: 0.78; }
+      .ps-row-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent); color: var(--dsw-alias-label-primary); opacity: 1; }
+      .ps-row-btn[data-danger="true"]:hover:not(:disabled) { color: var(--ps-danger); background: color-mix(in srgb, var(--ps-danger) 9%, transparent); }
+      .ps-row-extra { opacity: 0; color: var(--dsw-alias-label-tertiary); }
+      .ps-row:hover .ps-row-extra, .ps-row:focus-within .ps-row-extra { opacity: 0.9; }
+      .ps-row .ps-row-extra:hover, .ps-row .ps-row-extra:focus-visible { opacity: 1; color: var(--dsw-alias-label-primary); }
+      .ps-row .ps-row-extra[data-danger="true"]:hover { color: var(--ps-danger); }
+      .ps-row-toggle { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 24px; padding: 0; border: none; border-radius: var(--dsw-radius-xs, 4px); background: transparent; color: var(--dsw-alias-label-tertiary); font-size: 11px; flex: 0 0 auto; }
+      .ps-row-toggle:hover { background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent); color: var(--dsw-alias-label-primary); }
+      .ps-group { display: flex; flex-direction: column; gap: 1px; min-width: 0; margin-left: calc(var(--ps-depth, 0) * 14px); padding-left: 8px; border-left: 1px solid var(--dsw-alias-border-l2); }
+      .ps-group > .ps-row { margin-left: 0; }
+      .ps-group-children { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+      .ps-group-empty { padding: 6px 10px; font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+      @media (hover: none), (any-hover: none) {
+        .ps-row-extra { opacity: 0.9 !important; }
       }
-      .ps-new { background: #4f7cff !important; color: #fff !important; border-color: transparent !important; }
-      .ps-new:hover { background: #5d88ff !important; transform: translateY(-1px); }
-      .ps-package { background: color-mix(in srgb, currentColor 2.2%, transparent); transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease; }
-      .ps-package:hover { transform: translateY(-1px); box-shadow: 0 7px 20px color-mix(in srgb, currentColor 8%, transparent); border-color: color-mix(in srgb, currentColor 22%, transparent); }
-      .ps-help { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 999px; border: 1px solid color-mix(in srgb, currentColor 26%, transparent); font-size: 10px; font-weight: 700; line-height: 1; opacity: 0.62; cursor: help; flex: 0 0 auto; }
-      .ps-help:hover { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent) !important; }
-      .ps-tip { position: fixed; z-index: 1000; width: 300px; box-sizing: border-box; max-height: 340px; overflow: auto; padding: 11px 13px; border-radius: 12px; background: Canvas; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); box-shadow: 0 14px 38px rgba(0,0,0,0.22); font-size: 12px; line-height: 1.55; color: inherit; animation: ps-fade 120ms ease; }
-      .ps-tip-title { font-weight: 650; margin-bottom: 4px; }
-      @keyframes ps-fade { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
-      .ps-term { font-weight: 650; }
-      .ps-term-tool { color: #2f6bff; }
-      .ps-term-skill { color: #8b5cf6; }
-      .ps-term-persona { color: #b26a00; }
-      @media (prefers-color-scheme: dark) {
-        .ps-term-tool { color: #8ab4ff; }
-        .ps-term-skill { color: #b79bff; }
-        .ps-term-persona { color: #f0bd6b; }
-      }
-      .ps-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, currentColor 6%, transparent); }
-      .ps-seg button { border: none !important; background: transparent !important; border-radius: 8px !important; padding: 4px 10px !important; opacity: 0.7; }
-      .ps-seg button[data-active="true"] { background: color-mix(in srgb, currentColor 14%, transparent) !important; opacity: 1; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
-      .ps-seg button:hover { opacity: 1; }
+      /* config editor + reference */
+      .ps-config-editor { gap: 8px; }
+      .ps-config-fields { display: flex; flex-direction: column; gap: 6px; }
+      .ps-config-item { display: flex; flex-direction: column; gap: 2px; }
+      .ps-config-field { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; }
+      .ps-config-key { flex: 0 0 132px; min-width: 0; padding-top: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 11.5px; }
+      .ps-config-field > .ps-input { flex: 1 1 auto; width: auto; max-width: 280px; }
+      .ps-config-field > .ps-textarea { flex: 1 1 auto; min-height: 76px; font-family: inherit; line-height: 1.5; }
+      .ps-config-field > input[type="checkbox"] { margin-top: 9px; }
+      .ps-config-hint { padding-left: 140px; font-size: 11px; line-height: 1.55; color: var(--dsw-alias-label-tertiary); }
+      .ps-ref { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--dsw-alias-border-l2); }
+      .ps-ref-toggle { align-self: flex-start; }
+      .ps-ref-intro { font-size: 11px; line-height: 1.55; color: var(--dsw-alias-label-tertiary); }
+      .ps-ref-list { display: flex; flex-direction: column; gap: 7px; }
+      .ps-ref-row { display: flex; flex-direction: column; gap: 1px; margin-left: calc(var(--ps-depth, 0) * 14px); }
+      .ps-ref-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+      .ps-ref-key { font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 11px; color: var(--dsw-alias-label-primary); }
+      .ps-ref-meta { font-size: 10.5px; color: var(--dsw-alias-label-tertiary); }
+      .ps-ref-desc { font-size: 11.5px; line-height: 1.55; color: var(--dsw-alias-label-secondary); }
+      /* package view inside editor */
+      .ps-view-stack { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+      .ps-view-group { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+      .ps-view-group-head { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 6px; border-radius: var(--dsw-radius-sm, 8px); }
+      .ps-view-group-head:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .ps-view-group-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+      .ps-view-group-rows { display: flex; flex-direction: column; gap: 1px; min-width: 0; margin-left: 12px; padding-left: 10px; border-left: 1px solid var(--dsw-alias-border-l2); }
+      .ps-yaml-view { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+      .ps-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+      .ps-yaml { margin: 0; padding: 14px 16px; border-radius: var(--dsw-radius-md, 12px); border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-primary); font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 11.5px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; overflow: auto; max-height: 60vh; }
+      /* package drawer */
+      .ps-drawer { display: flex; flex-direction: column; gap: 0; min-height: 0; flex: 1 1 auto; min-width: 0; padding: 12px 0 0; }
+      .ps-drawer-head { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; padding: 0 0 10px; border-bottom: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-base); }
+      .ps-drawer-title-row { display: flex; align-items: center; gap: 6px; min-height: 24px; }
+      .ps-drawer-title { font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+      .ps-drawer-hint { font-size: 11px; line-height: 1.45; color: var(--dsw-alias-label-tertiary); }
       .ps-search-wrap { position: relative; display: flex; align-items: center; width: 100%; }
-      .ps-search-wrap svg { position: absolute; left: 9px; opacity: 0.5; pointer-events: none; }
-      .ps-search { padding-left: 30px !important; }
-      .ps-simple, .ps-simple * { box-sizing: border-box; }
-      .ps-simple { width: 100%; max-width: 720px; margin: 0 auto; padding: 20px 18px 48px; display: flex; flex-direction: column; gap: 12px; }
-      .ps-simple-title { margin: 0 0 2px; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
-      .ps-simple-intro { margin: 0; font-size: 12.5px; opacity: 0.64; line-height: 1.6; }
-      .ps-simple-block { display: flex; flex-direction: column; gap: 5px; }
-      .ps-simple-label { font-size: 11.5px; font-weight: 650; opacity: 0.72; }
-      .ps-simple-hint { font-size: 11px; opacity: 0.55; line-height: 1.5; }
-      .ps-simple-error { font-size: 11px; color: var(--ps-danger); line-height: 1.45; }
-      .ps-simple-persona { min-height: 210px !important; font-family: inherit !important; font-size: 13.5px !important; line-height: 1.65 !important; padding: 11px 13px !important; }
-      .ps-simple-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; opacity: 0.62; }
-      .ps-cmp, .ps-cmp * { box-sizing: border-box; }
-      .ps-cmp { display: flex; flex-direction: column; width: 100%; max-width: 1440px; margin: 0 auto; padding: 14px 20px 44px; gap: 8px; }
-      .ps-cmp-head { position: sticky; top: 0; z-index: 7; display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); align-items: stretch; border: 1px solid color-mix(in srgb, currentColor 12%, transparent); border-radius: 12px; background: var(--dsw-alias-bg-base, Canvas); overflow: hidden; }
-      .ps-cmp-headcell { padding: 10px 12px; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-      .ps-cmp-headcell + .ps-cmp-headcell { border-left: 1px solid color-mix(in srgb, currentColor 8%, transparent); }
-      .ps-cmp-kicker { font-size: 10.5px; letter-spacing: 0.04em; font-weight: 650; opacity: 0.58; }
-      .ps-cmp-select { width: 100% !important; max-width: none !important; font-size: 12.5px !important; padding: 5px 8px !important; }
-      .ps-cmp-meta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 11px; opacity: 0.62; }
-      .ps-cmp-swap { align-self: center; justify-self: center; }
-      .ps-cmp-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 0 2px 2px; }
-      .ps-cmp-legend { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11px; opacity: 0.78; }
-      .ps-legend-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-      .ps-legend-swatch { width: 9px; height: 9px; border-radius: 3px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
-      .ps-cmp-body { display: flex; flex-direction: column; border: 1px solid color-mix(in srgb, currentColor 10%, transparent); border-radius: 12px; overflow: hidden; }
-      .ps-cmp-row { display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); border-top: 1px solid color-mix(in srgb, currentColor 6%, transparent); }
+      .ps-search-wrap svg { position: absolute; left: 10px; color: var(--dsw-alias-label-tertiary); pointer-events: none; }
+      .ps-search { padding-left: 30px; }
+      .ps-drawer-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 10px 4px 16px 0; }
+      .ps-drawer-section { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+      .ps-inactive-banner { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: var(--dsw-radius-md, 12px); border: 1px solid color-mix(in srgb, var(--ps-warn) 24%, transparent); border-left: 3px solid var(--ps-warn); background: color-mix(in srgb, var(--ps-warn) 6%, transparent); font-size: 12px; line-height: 1.55; color: var(--dsw-alias-label-primary); }
+      .ps-card { transition: background-color 120ms ease, border-color 120ms ease; }
+      .ps-package { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 10px 10px 9px; border-radius: var(--dsw-radius-md, 12px); border: 1px solid transparent; background: transparent; }
+      .ps-package:hover { background: var(--dsw-alias-interactive-bg-hover); }
+      .ps-package-collected { padding: 10px; }
+      .ps-package-collected .ps-package-title { color: var(--dsw-alias-label-secondary); }
+      .ps-package-head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+      .ps-pkg-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+      .ps-package-title { display: block; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--dsw-alias-label-primary); text-align: left; word-break: break-word; }
+      .ps-package-module { font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 11px; line-height: 1.4; color: var(--dsw-alias-label-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ps-package-tags { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex-wrap: wrap; flex: 0 0 auto; max-width: 55%; }
+      .ps-package-desc { font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      .ps-package-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 26px; margin-top: 2px; }
+      .ps-package-meta { font-size: 11px; line-height: 1.45; color: var(--dsw-alias-label-tertiary); }
+      .ps-package-actions { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex: 0 0 auto; }
+      .ps-package-toggle { color: var(--dsw-alias-label-tertiary); }
+      .ps-package-rows { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin: 2px 0 2px 2px; padding-left: 10px; border-left: 1px solid var(--dsw-alias-border-l2); }
+      .ps-package-row { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; padding: 2px 0; font-size: 11.5px; }
+      .ps-package-row-id { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 11px; color: var(--dsw-alias-label-secondary); }
+      .ps-package-row .ps-chip { flex: 0 0 auto; }
+      .ps-package-row .ps-btn { flex: 0 0 auto; }
+      /* simple page */
+      .ps-simple { width: 100%; max-width: 760px; margin: 0 auto; padding: 24px 24px 40px; display: flex; flex-direction: column; color: var(--dsw-alias-label-primary); }
+      .ps-simple-head { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 18px; }
+      .ps-simple-title { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; color: var(--dsw-alias-label-primary); }
+      .ps-simple-intro { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--dsw-alias-label-tertiary); }
+      .ps-simple-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 20px 0 22px; border-top: 1px solid var(--dsw-alias-border-l2); }
+      .ps-simple-base-row { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; min-width: 0; }
+      .ps-simple-base-select { flex: 1 1 260px; max-width: 420px; }
+      .ps-simple-label-row { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+      .ps-simple-label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; font-weight: 500; line-height: 1.4; color: var(--dsw-alias-label-primary); }
+      .ps-simple-block { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+      .ps-simple-input { height: 38px; font-size: 13px; }
+      .ps-simple-select { height: 38px; max-width: 100%; font-size: 13px; }
+      .ps-simple-id-input { font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 12.5px; }
+      .ps-simple-hint { font-size: 11.5px; line-height: 1.55; color: var(--dsw-alias-label-tertiary); }
+      .ps-simple-error { font-size: 11.5px; line-height: 1.5; color: color-mix(in srgb, var(--ps-danger) 82%, var(--dsw-alias-label-primary)); }
+      .ps-simple-persona { min-height: 280px; padding: 12px 14px; border-radius: var(--dsw-radius-md, 12px); font-family: inherit; font-size: 13.5px; line-height: 1.7; resize: vertical; }
+      .ps-simple-status { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-tertiary); }
+      .ps-simple-savebar { top: auto; bottom: 0; margin-top: 4px; padding: 10px 0; border-bottom: none; border-top: 1px solid var(--dsw-alias-border-l2); }
+      .ps-simple-foot { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 14px 0 4px; font-size: 11.5px; line-height: 1.55; color: var(--dsw-alias-label-tertiary); }
+      /* compare page */
+      .ps-cmp { display: flex; flex-direction: column; width: 100%; max-width: 1440px; margin: 0 auto; padding: 20px 24px 48px; gap: 12px; }
+      .ps-cmp *, .ps-cmp *::before, .ps-cmp *::after { box-sizing: border-box; }
+      .ps-cmp-head { position: sticky; top: 0; z-index: 7; display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); align-items: stretch; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg, 16px); background: var(--dsw-alias-bg-layer-1); }
+      .ps-cmp-headcell { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px; }
+      .ps-cmp-headcell + .ps-cmp-headcell { border-left: 1px solid var(--dsw-alias-border-l1); }
+      .ps-cmp-swap-cell { padding: 0; align-items: center; justify-content: center; }
+      .ps-cmp-kicker { font-size: 11px; font-weight: 500; letter-spacing: 0.03em; color: var(--dsw-alias-label-tertiary); }
+      .ps-cmp-select { width: 100%; max-width: none; font-size: 12.5px; }
+      .ps-cmp-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; line-height: 1.45; color: var(--dsw-alias-label-secondary); }
+      .ps-cmp-swap { align-self: center; justify-self: center; color: var(--dsw-alias-label-secondary); }
+      .ps-cmp-toolbar { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; padding: 2px 2px; min-width: 0; }
+      .ps-cmp-legend { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; font-size: 11.5px; line-height: 1.5; color: var(--dsw-alias-label-secondary); }
+      .ps-legend-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+      .ps-legend-swatch { width: 9px; height: 9px; border-radius: 3px; border: 1px solid var(--dsw-alias-border-l2); flex: 0 0 auto; }
+      .ps-cmp-count, .ps-cmp-self { font-size: 11.5px; color: var(--dsw-alias-label-tertiary); }
+      .ps-cmp-onlydiff { color: var(--dsw-alias-label-secondary); font-size: 12px; }
+      .ps-cmp-problem { align-items: center; }
+      .ps-cmp-body { display: flex; flex-direction: column; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md, 12px); background: var(--dsw-alias-bg-base); overflow: hidden; }
+      .ps-cmp-row { display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); border-top: 1px solid var(--dsw-alias-border-l1); }
       .ps-cmp-row:first-child { border-top: none; }
-      .ps-cmp-row:hover { background: color-mix(in srgb, currentColor 3.5%, transparent); }
-      .ps-cmp-cell { padding: 9px 12px; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
-      .ps-cmp-cell.del { background: color-mix(in srgb, var(--ps-danger) 7%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--ps-danger) 55%, transparent); }
-      .ps-cmp-cell.add { background: color-mix(in srgb, var(--ps-ok) 8%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--ps-ok) 60%, transparent); }
-      .ps-cmp-cell.mod { background: color-mix(in srgb, var(--ps-warn) 6%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--ps-warn) 45%, transparent); }
-      .ps-cmp-cell.modconfig { background: color-mix(in srgb, #4f7cff 5%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, #4f7cff 45%, transparent); }
-      .ps-cmp-cell.modpath { background: color-mix(in srgb, currentColor 3.5%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, currentColor 20%, transparent); }
-      .ps-cmp-cell.ghost { background: repeating-linear-gradient(135deg, color-mix(in srgb, currentColor 3%, transparent) 0 6px, transparent 6px 12px); }
-      .ps-cmp-gutter { display: flex; align-items: center; justify-content: center; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; font-weight: 700; }
-      .ps-cmp-pkg { border-top: 1px solid color-mix(in srgb, currentColor 6%, transparent); }
+      .ps-cmp-row:hover { background: color-mix(in srgb, var(--dsw-alias-label-primary) 2.5%, transparent); }
+      .ps-cmp-cell { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; padding: 10px 14px; }
+      .ps-cmp-cell.del { background: color-mix(in srgb, var(--ps-danger) 4%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--ps-danger) 60%, transparent); }
+      .ps-cmp-cell.add { background: color-mix(in srgb, var(--ps-ok) 4%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--ps-ok) 60%, transparent); }
+      .ps-cmp-cell.mod { background: color-mix(in srgb, var(--ps-warn) 4%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--ps-warn) 55%, transparent); }
+      .ps-cmp-cell.modconfig { background: color-mix(in srgb, var(--ps-blue) 4%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--ps-blue) 55%, transparent); }
+      .ps-cmp-cell.modpath { background: color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--dsw-alias-label-primary) 24%, transparent); }
+      .ps-cmp-cell.ghost { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent) 0 6px, transparent 6px 12px); }
+      .ps-cmp-gutter { display: flex; align-items: center; justify-content: center; font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 13px; font-weight: 600; }
+      .ps-cmp-pkg { border-top: 1px solid var(--dsw-alias-border-l1); }
       .ps-cmp-pkg:first-child { border-top: none; }
-      .ps-cmp-pkg-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-      .ps-cmp-pkg-head:hover { background: color-mix(in srgb, currentColor 3.5%, transparent); }
-      .ps-cmp-pkg-body { display: flex; flex-direction: column; gap: 2px; padding: 0 12px 10px 30px; }
-      .ps-cmp-pkg-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; line-height: 1.5; }
+      .ps-cmp-pkg-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 14px; border: none; background: transparent; color: var(--dsw-alias-label-primary); font-size: 12.5px; text-align: left; cursor: pointer; }
+      .ps-cmp-pkg-head:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+      .ps-cmp-pkg-body { display: flex; flex-direction: column; gap: 3px; margin-left: 22px; padding: 0 14px 12px 14px; border-left: 1px solid var(--dsw-alias-border-l2); }
+      .ps-cmp-pkg-row { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 11.5px; line-height: 1.5; }
+      .ps-cmp-pkg-glyph { width: 18px; flex: 0 0 18px; }
       .ps-cmp-main { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; min-width: 0; }
       .ps-cmp-identity { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
       .ps-cmp-modline { display: flex; align-items: center; gap: 8px; min-width: 0; }
-      .ps-cmp-preview { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10.5px; opacity: 0.56; padding-left: 8px; border-left: 1px solid color-mix(in srgb, currentColor 13%, transparent); }
+      .ps-cmp-preview { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 8px; border-left: 1px solid var(--dsw-alias-border-l2); font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 10.5px; color: var(--dsw-alias-label-tertiary); }
       .ps-cmp-chips { display: flex; align-items: center; justify-content: flex-end; gap: 5px; flex-wrap: wrap; min-width: 0; }
-      .ps-cmp-chip { font-size: 10px; line-height: 1.5; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, currentColor 6.5%, transparent); opacity: 0.72; white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
-      .ps-cmp-id { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; font-weight: 650; opacity: 0.92; }
-      .ps-cmp-mod { font-size: 11px; opacity: 0.6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-      .ps-cmp-state { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; white-space: nowrap; }
+      .ps-cmp-chip { max-width: 180px; padding: 1px 7px; border-radius: 999px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-secondary); font-size: 10.5px; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .ps-cmp-id { font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 12.5px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+      .ps-cmp-mod { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--dsw-alias-label-tertiary); }
+      .ps-cmp-state { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; white-space: nowrap; color: var(--dsw-alias-label-secondary); }
+      .ps-cmp-state-off { color: var(--dsw-alias-label-tertiary); }
       .ps-cmp-dot { width: 6px; height: 6px; border-radius: 999px; flex: 0 0 auto; }
-      .ps-cmp-ghost { font-size: 11px; opacity: 0.4; font-style: italic; }
-      .ps-cmp-diffbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 12px; border: 0; border-top: 1px solid color-mix(in srgb, currentColor 8%, transparent); background: color-mix(in srgb, #4f7cff 4.5%, transparent); color: inherit; cursor: pointer; font: inherit; text-align: left; }
-      .ps-cmp-diffbar:hover { background: color-mix(in srgb, #4f7cff 8%, transparent); }
-      .ps-cmp-diffbar-tag { font-size: 10.5px; font-weight: 650; color: color-mix(in srgb, #4f7cff 78%, currentColor); white-space: nowrap; }
-      .ps-cmp-diffbar-paths { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10.5px; opacity: 0.62; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-      .ps-cmp-diffbar-action { margin-left: auto; font-size: 10.5px; opacity: 0.72; white-space: nowrap; }
-      .ps-cmp-fields { grid-column: 1 / -1; margin: 0 12px 10px; border: 1px solid color-mix(in srgb, currentColor 12%, transparent); border-radius: 9px; overflow: auto; max-height: 320px; background: color-mix(in srgb, currentColor 1.5%, transparent); }
-      .ps-cmp-field { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 4px 10px; font-size: 11px; line-height: 1.5; }
-      .ps-cmp-field + .ps-cmp-field { border-top: 1px solid color-mix(in srgb, currentColor 6%, transparent); }
-      .ps-cmp-fieldpath { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; opacity: 0.72; word-break: break-all; }
-      .ps-cmp-fieldval { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; min-width: 0; }
-      .ps-cmp-fieldval.del { color: color-mix(in srgb, var(--ps-danger) 78%, currentColor); }
-      .ps-cmp-fieldval.add { color: color-mix(in srgb, var(--ps-ok) 72%, currentColor); }
-      .ps-cmp-fieldhead { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 5px 10px; font-size: 10px; letter-spacing: 0.03em; opacity: 0.55; border-bottom: 1px solid color-mix(in srgb, currentColor 8%, transparent); }
-      .ps-actions .ps-profile { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      @media (max-width: 1180px) {
-        .ps-actions .ps-profile { display: none; }
+      .ps-cmp-ghost { font-size: 11.5px; font-style: italic; color: var(--dsw-alias-label-tertiary); }
+      .ps-cmp-diffbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 14px; border: none; border-top: 1px solid var(--dsw-alias-border-l1); background: transparent; color: var(--dsw-alias-label-secondary); font-size: 11.5px; cursor: pointer; text-align: left; }
+      .ps-cmp-diffbar:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+      .ps-cmp-diffbar-tag { font-size: 11px; font-weight: 600; color: var(--dsw-alias-label-secondary); white-space: nowrap; }
+      .ps-cmp-diffbar-paths { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); font-size: 10.5px; color: var(--dsw-alias-label-tertiary); }
+      .ps-cmp-diffbar-action { margin-left: auto; font-size: 10.5px; color: var(--dsw-alias-label-tertiary); white-space: nowrap; }
+      .ps-cmp-fields { grid-column: 1 / -1; max-height: 320px; margin: 2px 14px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md, 12px); background: var(--dsw-alias-bg-module-platform); overflow: auto; }
+      .ps-cmp-field { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 6px 10px; font-size: 11.5px; line-height: 1.5; }
+      .ps-cmp-field + .ps-cmp-field { border-top: 1px solid var(--dsw-alias-border-l1); }
+      .ps-cmp-fieldpath { font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); color: var(--dsw-alias-label-secondary); word-break: break-all; }
+      .ps-cmp-fieldval { min-width: 0; font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); white-space: pre-wrap; word-break: break-word; color: var(--dsw-alias-label-secondary); }
+      .ps-cmp-fieldval.del { color: color-mix(in srgb, var(--ps-danger) 78%, var(--dsw-alias-label-primary)); }
+      .ps-cmp-fieldval.add { color: color-mix(in srgb, var(--ps-ok) 70%, var(--dsw-alias-label-primary)); }
+      .ps-cmp-fieldhead { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 7px 10px; border-bottom: 1px solid var(--dsw-alias-border-l1); font-size: 10.5px; font-weight: 600; letter-spacing: 0.03em; color: var(--dsw-alias-label-tertiary); }
+      /* container responsiveness */
+      @container ps (max-width: 1020px) {
+        .ps-topbar { padding: 10px 16px; }
+        .ps-left { flex-basis: 216px; width: 216px; padding: 0 10px 0 12px; }
+        .ps-middle { padding: 0 20px; }
+        .ps-right { position: absolute; top: 0; right: 0; bottom: 0; z-index: 30; width: 336px; max-width: calc(100% - 48px); border-left: 1px solid var(--dsw-alias-border-l2); box-shadow: -10px 0 28px color-mix(in srgb, var(--dsw-alias-bg-mask-1) 28%, transparent); }
+        .ps-cmp { padding: 16px 20px 40px; }
+        .ps-simple { padding: 20px 20px 36px; }
+        .ps-banner, .ps-panel { margin-left: 16px; margin-right: 16px; }
       }
-      @media (max-width: 900px) {
+      @container ps (max-width: 880px) {
+        .ps-topbar { grid-template-columns: minmax(0, 1fr) auto; row-gap: 10px; }
+        .ps-brand { grid-column: 1; grid-row: 1; }
+        .ps-actions { grid-column: 2; grid-row: 1; }
+        .ps-topnav { grid-column: 1 / -1; grid-row: 2; justify-self: start; max-width: 100%; }
+      }
+      @container ps (max-width: 720px) {
+        .ps-left { flex-basis: 188px; width: 188px; }
+        .ps-middle { padding: 0 14px; }
         .ps-cmp-head, .ps-cmp-row { grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr); }
         .ps-cmp-main { grid-template-columns: minmax(0, 1fr) auto; }
         .ps-cmp-identity { grid-column: 1; }
         .ps-cmp-chips { grid-column: 1 / -1; justify-content: flex-start; }
         .ps-cmp-field, .ps-cmp-fieldhead { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+        .ps-config-hint { padding-left: 0; }
+        .ps-config-field { flex-wrap: wrap; }
+        .ps-config-key { flex-basis: 100%; padding-top: 0; }
+      }
+      @container ps (max-width: 560px) {
+        .ps-topbar { grid-template-columns: minmax(0, 1fr); }
+        .ps-actions { grid-column: 1; grid-row: 2; justify-self: start; justify-content: flex-start; }
+        .ps-topnav { grid-row: 3; }
+        .ps-topnav .ps-seg { flex-wrap: wrap; }
+        .ps-left { flex-basis: 168px; width: 168px; padding: 0 8px 0 10px; }
+        .ps-middle { padding: 0 12px; }
+        .ps-simple { padding: 16px 16px 32px; }
+        .ps-cmp { padding: 12px 12px 32px; }
+        .ps-banner, .ps-panel { margin-left: 12px; margin-right: 12px; }
       }
     `
-
-    const styles = {
-      root: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, color: 'inherit', fontSize: 13, boxSizing: 'border-box', position: 'relative' },
-      topbar: { padding: '10px 16px 9px', borderBottom: `1px solid ${tone(10)}` },
-      brand: { display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 },
-      logo: { width: 28, height: 28, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#4f7cff', color: '#fff', flex: '0 0 auto' },
-      title: { margin: 0, fontSize: 15, fontWeight: 700, letterSpacing: '-0.01em' },
-      subtitle: { margin: 0, fontSize: 11.5, opacity: 0.58, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-      profileChip: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, padding: '2px 7px', borderRadius: 999, background: tone(8), opacity: 0.85 },
-      profileDot: { width: 5, height: 5, borderRadius: 999, background: 'currentColor', opacity: 0.5 },
-      iconButton: { width: 26, height: 26, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, border: `1px solid ${tone(14)}`, background: tone(5), color: 'inherit', cursor: 'pointer', padding: 0 },
-      body: { display: 'flex', flex: '1 1 auto', minHeight: 0 },
-      column: { display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto', scrollbarGutter: 'stable' },
-      left: { width: 268, flex: '0 0 268px', borderRight: `1px solid ${tone(10)}`, padding: '0 10px', gap: 9 },
-      middle: { flex: '1 1 auto', padding: '0 16px', gap: 10 },
-      right: { width: 332, flex: '0 0 332px', borderLeft: `1px solid ${tone(10)}`, padding: '10px 10px', gap: 8 },
-      sectionTitle: { fontSize: 11, letterSpacing: '0.03em', opacity: 0.6, margin: '4px 4px 2px', fontWeight: 650 },
-      sectionHead: { display: 'flex', alignItems: 'center', gap: 5, margin: '4px 2px 1px' },
-      presetItem: { display: 'flex', flexDirection: 'column', gap: 3, padding: '7px 9px', borderRadius: 9, border: '1px solid transparent', background: 'transparent', color: 'inherit', textAlign: 'left', cursor: 'pointer', font: 'inherit' },
-      presetItemActive: { background: tone(9) },
-      presetTop: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 },
-      presetName: { fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', minWidth: 0 },
-      presetMeta: { fontSize: 10.5, opacity: 0.58 },
-      badge: { fontSize: 10, padding: '1px 6px', borderRadius: 999, background: tone(10), opacity: 0.9, whiteSpace: 'nowrap' },
-      badgeWarn: { fontSize: 10, padding: '1px 6px', borderRadius: 999, border: `1px solid ${tone(30)}`, opacity: 0.95, whiteSpace: 'nowrap' },
-      badgeRow: { display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' },
-      card: { border: `1px solid ${tone(10)}`, borderRadius: 12, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 7, background: 'color-mix(in srgb, currentColor 1.8%, transparent)' },
-      rowLine: { display: 'flex', alignItems: 'center', gap: 6, padding: '5px 7px', borderRadius: 8, border: `1px solid ${tone(7)}`, background: tone(4), flexWrap: 'wrap' },
-      rowName: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 },
-      code: { fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace', fontSize: 11, opacity: 0.7 },
-      button: { padding: '4px 9px', borderRadius: 8, border: `1px solid ${tone(16)}`, background: tone(6), color: 'inherit', cursor: 'pointer', font: 'inherit', fontSize: 12 },
-      buttonPrimary: { padding: '4px 10px', borderRadius: 8, border: `1px solid ${tone(30)}`, background: tone(16), color: 'inherit', cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 600 },
-      buttonGhost: { padding: '2px 5px', borderRadius: 6, border: '1px solid transparent', background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit', fontSize: 11, opacity: 0.8 },
-      search: { width: '100%', padding: '6px 9px', borderRadius: 9, border: `1px solid ${tone(14)}`, background: tone(4), color: 'inherit', font: 'inherit', boxSizing: 'border-box' },
-      input: { width: '100%', padding: '4px 7px', borderRadius: 7, border: `1px solid ${tone(14)}`, background: tone(4), color: 'inherit', font: 'inherit', boxSizing: 'border-box', fontSize: 12 },
-      textarea: { width: '100%', minHeight: 80, padding: '5px 7px', borderRadius: 7, border: `1px solid ${tone(14)}`, background: tone(4), color: 'inherit', font: 'ui-monospace, SFMono-Regular, Consolas, monospace', fontSize: 11, boxSizing: 'border-box', resize: 'vertical' },
-      packageCard: { border: `1px solid ${tone(10)}`, borderRadius: 10, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 5 },
-      packageHead: { display: 'flex', alignItems: 'flex-start', gap: 6, flexWrap: 'wrap' },
-      pkgBody: { flex: '1 1 150px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 },
-      packageName: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 550 },
-      packageTitle: { flex: '1 1 auto', minWidth: 0, fontWeight: 625, fontSize: 12.5, background: 'transparent', border: 'none', color: 'inherit', textAlign: 'left', padding: 0, cursor: 'pointer', lineHeight: 1.35, wordBreak: 'break-word' },
-      packageModule: { fontSize: 10, opacity: 0.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-      packageDesc: { fontSize: 11.5, opacity: 0.7, lineHeight: 1.45, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' },
-      packageFoot: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 1 },
-      packageMeta: { fontSize: 10.5, opacity: 0.55 },
-      inactiveBanner: { display: 'flex', alignItems: 'flex-start', gap: 6, marginTop: 8, padding: '6px 9px', borderRadius: 9, border: '1px solid color-mix(in srgb, var(--ps-warn) 45%, transparent)', background: 'color-mix(in srgb, var(--ps-warn) 10%, Canvas)', fontSize: 11, lineHeight: 1.45 },
-      collectBtn: { padding: '3px 8px', borderRadius: 7, border: `1px solid ${tone(30)}`, background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit', fontSize: 11.5, fontWeight: 600 },
-      muted: { opacity: 0.62, fontSize: 12 },
-      empty: { padding: '18px 8px', opacity: 0.6, textAlign: 'center', fontSize: 12 },
-      errorBox: { padding: '10px 12px', borderRadius: 8, background: tone(8), border: `1px solid ${tone(16)}`, fontSize: 12 },
-      errorWarnBox: { display: 'flex', alignItems: 'flex-start', gap: 6, padding: '7px 9px', borderRadius: 9, border: '1px solid color-mix(in srgb, var(--ps-danger) 55%, transparent)', background: 'color-mix(in srgb, var(--ps-danger) 8%, Canvas)', fontSize: 11.5, lineHeight: 1.45 },
-      inactiveWarnBox: { display: 'flex', alignItems: 'flex-start', gap: 6, padding: '7px 9px', borderRadius: 9, border: '1px solid color-mix(in srgb, var(--ps-warn) 55%, transparent)', background: 'color-mix(in srgb, var(--ps-warn) 13%, Canvas)', fontSize: 11.5, lineHeight: 1.45 },
-      badgeError: { fontSize: 10, padding: '1px 6px', borderRadius: 999, border: '1px solid color-mix(in srgb, var(--ps-danger) 50%, transparent)', background: 'color-mix(in srgb, var(--ps-danger) 12%, Canvas)', color: 'color-mix(in srgb, var(--ps-danger) 65%, currentColor)', whiteSpace: 'nowrap' },
-      badgeWarnYellow: { fontSize: 10, padding: '1px 6px', borderRadius: 999, border: '1px solid color-mix(in srgb, var(--ps-warn) 50%, transparent)', background: 'color-mix(in srgb, var(--ps-warn) 15%, Canvas)', color: 'color-mix(in srgb, var(--ps-warn) 70%, currentColor)', whiteSpace: 'nowrap' },
-      dot: { width: 7, height: 7, borderRadius: 999, background: 'currentColor', flex: '0 0 auto' },
-      group: { border: `1px dashed ${tone(16)}`, borderRadius: 12, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 5 },
-      groupHead: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-      toolbar: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-      menu: { position: 'absolute', zIndex: 20, marginTop: 4, background: 'Canvas', border: `1px solid ${tone(18)}`, borderRadius: 12, padding: 6, display: 'flex', flexDirection: 'column', gap: 2, minWidth: 210, boxShadow: '0 14px 36px rgba(0,0,0,0.18)' },
-      menuItem: { padding: '6px 9px', borderRadius: 7, border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left', font: 'inherit', fontSize: 12 },
-      saveBar: { display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderRadius: 10, border: `1px solid ${tone(14)}`, background: 'var(--dsw-alias-bg-base, Canvas)', flexWrap: 'wrap', position: 'sticky', top: 0, zIndex: 6 },
-      warnBox: { display: 'flex', alignItems: 'flex-start', gap: 6, padding: '7px 9px', borderRadius: 9, border: `1px solid ${tone(20)}`, background: tone(5), fontSize: 11.5, lineHeight: 1.45 },
-      yaml: { margin: 0, padding: '10px 12px', borderRadius: 9, border: `1px solid ${tone(12)}`, background: tone(4), fontSize: 11, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace', overflow: 'auto', maxHeight: '60vh' },
-    }
 
     // ---------- model helpers ----------
 
@@ -1482,6 +1704,13 @@ window.__ModuleLoader__.load({
         return h('svg', common, h('path', { d: 'M21 8.5 12 3 3 8.5v7L12 21l9-5.5v-7z' }),
           h('path', { d: 'M3 8.5 12 14l9-5.5M12 14v7' }))
       }
+      if (name === 'check') {
+        return h('svg', common, h('path', { d: 'M12 3l7 3v5c0 4.4-2.9 8.2-7 10-4.1-1.8-7-5.6-7-10V6l7-3z' }),
+          h('path', { d: 'M9 12l2.2 2.2L15.2 10' }))
+      }
+      if (name === 'clean') {
+        return h('svg', common, h('path', { d: 'M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v5M14 11v5' }))
+      }
       return h('svg', common, h('circle', { cx: 12, cy: 12, r: 9 }), h('path', { d: 'M12 11v5' }), h('path', { d: 'M12 7.5h.01' }))
     }
 
@@ -1514,9 +1743,11 @@ window.__ModuleLoader__.load({
 
     /**
      * A small "?" with a hover tooltip and click-to-pin popover. The popover is
-     * fixed-positioned so it escapes the drawer's scroll container.
+     * fixed-positioned so it escapes scroll containers; the plugin root is the
+     * containing block (container-type establishes layout containment), so
+     * coordinates are measured against the root box rather than the viewport.
      */
-    function Help({ api, title, text, children, label, style }) {
+    function Help({ api, title, text, children, label, style, className }) {
       const t = api.t
       const [open, setOpen] = React.useState(false)
       const [pinned, setPinned] = React.useState(false)
@@ -1526,11 +1757,15 @@ window.__ModuleLoader__.load({
         const node = ref.current
         if (node === null) return
         const rect = node.getBoundingClientRect()
-        const width = 300
-        const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))
-        const below = rect.bottom + 8
-        if (below + 260 > window.innerHeight) {
-          setPos({ left, bottom: window.innerHeight - rect.top + 8 })
+        const root = node.closest('.ps-root')
+        const box = root !== null
+          ? root.getBoundingClientRect()
+          : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }
+        const width = Math.max(200, Math.min(300, box.width - 16))
+        const left = Math.max(8, Math.min(rect.left - box.left, box.width - width - 8))
+        const below = rect.bottom - box.top + 8
+        if (below + 240 > box.height) {
+          setPos({ left, bottom: Math.max(8, box.height - (rect.top - box.top) + 8) })
         } else {
           setPos({ left, top: below })
         }
@@ -1577,10 +1812,11 @@ window.__ModuleLoader__.load({
       }
       const trigger = label !== undefined
         ? h('button', {
-            type: 'button', ref, style: { ...styles.button, display: 'inline-flex', alignItems: 'center', gap: 5, ...style },
+            type: 'button', ref,
+            className: 'ps-btn ps-btn-ghost ps-btn-sm ps-help-label' + (className ? ' ' + className : ''), style,
             'aria-label': title ?? t('help'), 'aria-expanded': open,
             onMouseEnter: show, onMouseLeave: hide, onFocus: show, onBlur: hide, onClick: toggle,
-          }, h(Icon, { name: 'info', size: 12 }), label)
+          }, h(Icon, { name: 'info', size: 13 }), label)
         : h('span', {
             ref, role: 'button', tabIndex: 0, className: 'ps-help',
             'aria-label': title ?? t('help'), 'aria-expanded': open,
@@ -1614,14 +1850,14 @@ window.__ModuleLoader__.load({
     function DesignNotes({ api }) {
       const t = api.t
       return h(Help, {
-        api, label: t('designButton'), title: t('designHelp'),
-        children: h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+        api, label: t('designButton'), title: t('designHelp'), className: 'ps-design-notes',
+        children: h('div', { className: 'ps-tip-list' },
           h('div', null, '• ', termNodes(t('designHost'))),
           h('div', null, '• ', termNodes(t('designBundle'))),
           h('div', null, '• ', termNodes(t('designCollect'))),
           h('div', null, '• ', termNodes(t('designRows'))),
           h('div', null, '• ', termNodes(t('designInactive'))),
-          h('div', { style: { ...styles.muted, marginTop: 4 } }, termNodes(t('helpHighlight')))),
+          h('div', { className: 'ps-tip-foot' }, termNodes(t('helpHighlight')))),
       })
     }
 
@@ -1691,29 +1927,21 @@ window.__ModuleLoader__.load({
       const active = preset.id === api.selectedId
       return h('button', {
         type: 'button',
-        className: 'ps-hover ps-preset' + (active ? ' ps-preset-active' : ''),
-        style: { ...styles.presetItem, ...(active ? styles.presetItemActive : {}) },
+        className: 'ps-preset' + (active ? ' ps-preset-active' : ''),
+        'aria-pressed': active,
         onClick: () => api.selectPreset(preset.id),
       },
-        h('span', { style: styles.presetTop },
-          h('span', { style: { flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 } },
-            h('span', { style: styles.presetName },
-              name,
-              ...badges,
-              api.presetDirty(preset)
-                ? h('span', { style: styles.badgeWarn, title: t('unsaved') }, t('unsavedHere'))
-                : null,
-              (api.healthErrorsOf?.(preset.id) ?? 0) > 0
-                ? h('span', { title: t('healthIssues'), style: { width: 6, height: 6, borderRadius: 999, background: 'var(--ps-danger)', flex: '0 0 auto' } })
-                : null),
-            h('span', { style: { ...styles.presetMeta, display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
-              h('code', { style: { ...styles.code, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } }, preset.id),
-              preset.order !== undefined
-                ? h('span', {
-                    title: t('order') + ' ' + preset.order,
-                    style: { marginLeft: 'auto', flex: '0 0 auto', fontSize: 10, opacity: 0.62, fontVariantNumeric: 'tabular-nums', letterSpacing: '0.02em' },
-                  }, '#' + preset.order)
-                : null))))
+        h('span', { className: 'ps-preset-name' },
+          name,
+          badges,
+          (api.healthErrorsOf?.(preset.id) ?? 0) > 0
+            ? h('span', { title: t('healthIssues'), className: 'ps-dot ps-dot-danger' })
+            : null),
+        h('span', { className: 'ps-preset-meta' },
+          h('code', { className: 'ps-preset-code' }, preset.id),
+          preset.order !== undefined
+            ? h('span', { className: 'ps-preset-order', title: t('order') + ' ' + preset.order }, '#' + preset.order)
+            : null))
     }
 
     function PresetColumn({ api }) {
@@ -1752,38 +1980,38 @@ window.__ModuleLoader__.load({
       const chips = (items) => {
         const shown = items.slice(0, 3)
         const rest = items.slice(3)
-        const styleOf = (tone) => (tone === 'error' ? styles.badgeError : tone === 'warn' ? styles.badgeWarnYellow : styles.badge)
+        const classOf = (tone) => (tone === 'error' ? 'ps-chip ps-chip-error' : tone === 'warn' ? 'ps-chip ps-chip-warn' : 'ps-chip')
         return [
-          ...shown.map((item, index) => h('span', { key: 'chip-' + index, style: styleOf(item.tone), title: item.hint }, item.label)),
+          ...shown.map((item, index) => h('span', { key: 'chip-' + index, className: classOf(item.tone), title: item.hint }, item.label)),
           rest.length === 0
             ? null
             : h('span', {
-                key: 'chip-rest', style: styles.badge,
+                key: 'chip-rest', className: 'ps-chip',
                 title: rest.map((item) => (item.hint === undefined ? item.label : item.label + ': ' + item.hint)).join('\n'),
               }, '+' + rest.length),
         ]
       }
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12, padding: '10px 0 12px' } },
-        h('div', { className: 'ps-sticky', style: { position: 'sticky', top: 0, zIndex: 5, paddingBottom: 6, background: 'var(--dsw-alias-bg-base, Canvas)' } },
-          h('button', { type: 'button', className: 'ps-new', style: { ...styles.buttonPrimary, width: '100%', padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }, onClick: () => api.setMenuOpen(!api.menuOpen) },
-            h(Icon, { name: 'plus', size: 14, style: { opacity: 0.9 } }), t('newPreset')),
-          api.menuOpen ? h('div', { style: styles.menu },
-            h('button', { type: 'button', className: 'ps-menu-item', style: styles.menuItem, onClick: () => api.createBlank() }, t('blank')),
-            builtin.length > 0 ? h('div', { style: { ...styles.sectionTitle, marginTop: 4 } }, t('copyOfficial')) : null,
+      return h('div', { className: 'ps-preset-col' },
+        h('div', { className: 'ps-sticky' },
+          h('button', { type: 'button', className: 'ps-btn ps-btn-primary ps-new', 'aria-expanded': api.menuOpen, onClick: () => api.setMenuOpen(!api.menuOpen) },
+            h(Icon, { name: 'plus', size: 14 }), t('newPreset')),
+          api.menuOpen ? h('div', { className: 'ps-menu' },
+            h('button', { type: 'button', className: 'ps-menu-item', onClick: () => api.createBlank() }, t('blank')),
+            builtin.length > 0 ? h('div', { className: 'ps-menu-title' }, t('copyOfficial')) : null,
             builtin.map((preset) => h('button', {
-              key: 'o-' + preset.id, type: 'button', className: 'ps-menu-item ps-menu-official', style: styles.menuItem,
+              key: 'o-' + preset.id, type: 'button', className: 'ps-menu-item ps-menu-official',
               onClick: () => api.copyPreset(preset),
             }, menuLabel(preset))),
-            customItems.length > 0 ? h('div', { style: { ...styles.sectionTitle, marginTop: 4 } }, t('copyCustom')) : null,
+            customItems.length > 0 ? h('div', { className: 'ps-menu-title' }, t('copyCustom')) : null,
             customItems.map((preset) => h('button', {
-              key: 'c-' + preset.id, type: 'button', className: 'ps-menu-item ps-menu-custom', style: styles.menuItem,
+              key: 'c-' + preset.id, type: 'button', className: 'ps-menu-item ps-menu-custom',
               onClick: () => api.copyPreset(preset),
             }, menuLabel(preset)))
           ) : null),
         builtin.length > 0
-          ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
-              h('div', { style: styles.sectionHead },
-                h('span', { style: styles.sectionTitle }, t('official') + ' · ' + builtin.length),
+          ? h('div', { className: 'ps-preset-section' },
+              h('div', { className: 'ps-section-head' },
+                h('span', { className: 'ps-section-title' }, t('official') + ' · ' + builtin.length),
                 h(Help, { api, title: t('official'), text: t('officialHint') })),
               builtin.map((preset) => h(PresetItem, {
                 key: preset.id, api, preset,
@@ -1791,15 +2019,15 @@ window.__ModuleLoader__.load({
                 badges: chips(chipsFor(preset, stateById.get(preset.id))),
               })))
           : null,
-        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
-          h('div', { style: styles.sectionHead },
-            h('span', { style: styles.sectionTitle }, t('custom') + ' · ' + customItems.length),
+        h('div', { className: 'ps-preset-section' },
+          h('div', { className: 'ps-section-head' },
+            h('span', { className: 'ps-section-title' }, t('custom') + ' · ' + customItems.length),
             h(Help, { api, title: t('statusLegend'), text: t('statusLegendText') }),
             h(Help, { api, title: t('custom'), text: t('helpPresetKinds') })),
           customItems.length === 0
-            ? h('div', { style: { ...styles.empty, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, padding: '14px 8px' } },
+            ? h('div', { className: 'ps-empty' },
                 h('div', null, t('emptyPresets')),
-                h('button', { type: 'button', style: styles.buttonPrimary, onClick: () => api.createBlank() }, t('emptyCreate')))
+                h('button', { type: 'button', className: 'ps-btn ps-btn-sm', onClick: () => api.createBlank() }, t('emptyCreate')))
             : null,
           customItems.map((preset) => {
             const meta = stateById.get(preset.id)
@@ -1817,21 +2045,21 @@ window.__ModuleLoader__.load({
       const platform = row.disabled !== undefined && typeof row.disabled === 'object' ? platformLabel(row.disabled.__js) : ''
       return h(React.Fragment, null,
         state === 'conditional'
-          ? h('span', { style: styles.badgeWarn, title: t('platformReadonly') }, platform || t('conditional'))
+          ? h('span', { className: 'ps-chip ps-chip-warn', title: t('platformReadonly') }, platform || t('conditional'))
           : state === 'disabled'
-            ? h('span', { style: styles.badge }, t('disabledLabel'))
+            ? h('span', { className: 'ps-chip' }, t('disabledLabel'))
             : null,
-        readOnly ? null : h(React.Fragment, null,
+        readOnly ? null : h('div', { className: 'ps-row-actions' },
           state === 'conditional'
             ? null
             : h('button', {
-                type: 'button', style: styles.buttonGhost,
+                type: 'button', className: 'ps-row-btn',
                 onClick: () => api.toggleRow(preset.id, row.id),
               }, state === 'disabled' ? t('enable') : t('disable')),
-          h('button', { type: 'button', style: styles.buttonGhost, onClick: () => api.moveRow(preset.id, row.id, -1) }, '↑'),
-          h('button', { type: 'button', style: styles.buttonGhost, onClick: () => api.moveRow(preset.id, row.id, 1) }, '↓'),
-          h('button', { type: 'button', style: styles.buttonGhost, onClick: () => api.toggleConfig(row.id) }, t('config')),
-          h('button', { type: 'button', style: styles.buttonGhost, onClick: () => api.removeRow(preset.id, row.id) }, t('remove'))))
+          h('button', { type: 'button', className: 'ps-row-btn', onClick: () => api.toggleConfig(row.id) }, t('config')),
+          h('button', { type: 'button', className: 'ps-row-btn ps-row-extra', onClick: () => api.moveRow(preset.id, row.id, -1) }, '↑'),
+          h('button', { type: 'button', className: 'ps-row-btn ps-row-extra', onClick: () => api.moveRow(preset.id, row.id, 1) }, '↓'),
+          h('button', { type: 'button', className: 'ps-row-btn ps-row-extra', 'data-danger': 'true', onClick: () => api.removeRow(preset.id, row.id) }, t('remove'))))
     }
 
     const PROSE_KEY = /(section|prefix|suffix|prompt|instruction|instructions|description|content|text|message|template|role|persona|note)/i
@@ -1852,12 +2080,12 @@ window.__ModuleLoader__.load({
       if (field.min !== undefined || field.max !== undefined) {
         meta.push((field.min ?? '−∞') + ' … ' + (field.max ?? '∞'))
       }
-      return h('div', { style: { marginLeft: field.depth * 14, display: 'flex', flexDirection: 'column', gap: 1 } },
-        h('div', { style: { display: 'flex', gap: 6, alignItems: 'baseline', flexWrap: 'wrap' } },
-          h('code', { style: styles.code }, field.key),
-          h('span', { style: { fontSize: 10, opacity: 0.55 } }, meta.join(' · '))),
+      return h('div', { className: 'ps-ref-row', style: { '--ps-depth': field.depth } },
+        h('div', { className: 'ps-ref-head' },
+          h('code', { className: 'ps-ref-key' }, field.key),
+          h('span', { className: 'ps-ref-meta' }, meta.join(' · '))),
         typeof field.description === 'string' && field.description.length > 0
-          ? h('div', { style: { fontSize: 11, lineHeight: 1.55, opacity: 0.74 } }, field.description)
+          ? h('div', { className: 'ps-ref-desc' }, field.description)
           : null)
     }
 
@@ -1907,15 +2135,14 @@ window.__ModuleLoader__.load({
       const hintOf = (key) => {
         const field = docs.get(key)
         if (field === undefined || typeof field.description !== 'string' || field.description.length === 0) return null
-        return h('div', { style: { marginLeft: 136, fontSize: 10.5, lineHeight: 1.55, opacity: 0.66, maxWidth: 480 } },
-          field.description)
+        return h('div', { className: 'ps-config-hint' }, field.description)
       }
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, padding: '6px 8px' } },
+      return h('div', { className: 'ps-subpanel ps-config-editor' },
         simpleKeys.length > 0
-          ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-              simpleKeys.map(([key, child]) => h('div', { key, style: { display: 'flex', flexDirection: 'column', gap: 1 } },
-                h('label', { style: { display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 11 } },
-                  h('span', { style: { minWidth: 130, opacity: 0.72, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, key),
+          ? h('div', { className: 'ps-config-fields' },
+              simpleKeys.map(([key, child]) => h('div', { key, className: 'ps-config-item' },
+                h('label', { className: 'ps-config-field' },
+                  h('span', { className: 'ps-config-key', title: key }, key),
                   typeof child === 'boolean'
                     ? h('input', {
                         type: 'checkbox',
@@ -1924,12 +2151,12 @@ window.__ModuleLoader__.load({
                       })
                     : typeof child === 'string' && (child.includes('\n') || child.length > 80 || PROSE_KEY.test(key))
                       ? h('textarea', {
-                          style: { ...styles.input, minHeight: 76, resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5 },
+                          className: 'ps-textarea',
                           value: child,
                           onChange: (event) => update({ ...value, [key]: event.target.value }),
                         })
                       : h('input', {
-                          style: { ...styles.input, flex: '1 1 auto', maxWidth: 280 },
+                          className: 'ps-input',
                           type: typeof child === 'number' ? 'number' : 'text',
                           value: String(child),
                           onChange: (event) => update({
@@ -1940,15 +2167,15 @@ window.__ModuleLoader__.load({
                 hintOf(key))))
           : null,
         h('textarea', {
-          style: styles.textarea,
+          className: 'ps-textarea',
           value: text,
           spellCheck: false,
           onChange: (event) => onText(event.target.value),
         }),
-        error.length > 0 ? h('div', { style: styles.errorBox }, error) : null,
-        h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+        error.length > 0 ? h('div', { className: 'ps-alert ps-alert-error' }, error) : null,
+        h('div', { className: 'ps-btn-row' },
           h('button', {
-            type: 'button', style: styles.button,
+            type: 'button', className: 'ps-btn ps-btn-primary ps-btn-sm',
             onClick: () => {
               try {
                 const parsed = JSON.parse(text)
@@ -1963,68 +2190,70 @@ window.__ModuleLoader__.load({
               }
             },
           }, t('apply')),
-          h('button', { type: 'button', style: styles.button, onClick: () => api.resetRowConfig(preset.id, row.id) }, t('resetConfig')),
-          h('button', { type: 'button', style: styles.button, onClick: () => api.toggleConfig(row.id) }, t('cancel'))),
+          h('button', { type: 'button', className: 'ps-btn ps-btn-sm', onClick: () => api.resetRowConfig(preset.id, row.id) }, t('resetConfig')),
+          h('button', { type: 'button', className: 'ps-btn ps-btn-ghost ps-btn-sm', onClick: () => api.toggleConfig(row.id) }, t('cancel'))),
         reference === null
           ? null
           : reference.ok === false
-            ? h('div', { style: { ...styles.muted, fontSize: 11, marginTop: 2, lineHeight: 1.5 } },
+            ? h('div', { className: 'ps-muted' },
                 t(reference.reason === 'unreadable'
                   ? 'configRefUnreadable'
                   : reference.reason === 'not-a-plugin' ? 'configRefNotPlugin' : 'configRefNone'))
-            : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, marginTop: 2, paddingTop: 6, borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)' } },
+            : h('div', { className: 'ps-ref' },
                 h('button', {
-                  type: 'button',
-                  style: { ...styles.buttonGhost, alignSelf: 'flex-start', fontSize: 11 },
+                  type: 'button', className: 'ps-btn ps-btn-ghost ps-btn-sm ps-ref-toggle',
+                  'aria-expanded': showAll,
                   onClick: () => setShowAll((current) => !current),
                 }, (showAll ? '▾ ' : '▸ ') + t('configRefTitle') + ' · ' + t('configRefCount', { count: reference.fields.length })),
-                h('div', { style: { ...styles.muted, fontSize: 10.5, lineHeight: 1.5 } }, t('configRefIntro')),
+                h('div', { className: 'ps-ref-intro' }, t('configRefIntro')),
                 showAll
-                  ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 7 } },
+                  ? h('div', { className: 'ps-ref-list' },
                       reference.fields.map((field) => h(ReferenceRow, { key: field.path, t, field })))
                   : null))
     }
-
 
     function RowView({ api, preset, row, depth, readOnly }) {
       const t = api.t
       if (isGroup(row)) {
         const open = api.collapsed[row.id] !== true
-        return h('div', { style: { ...styles.group, marginLeft: depth * 12 } },
-          h('div', { style: styles.groupHead },
-            h('button', { type: 'button', style: styles.buttonGhost, onClick: () => api.toggleCollapsed(row.id) }, open ? '▾' : '▸'),
-            h('code', { style: styles.code }, row.id),
-            h('span', { style: styles.badge }, 'cordis:group'),
+        return h('div', { className: 'ps-group', style: { '--ps-depth': depth } },
+          h('div', { className: 'ps-row ps-group-head' },
+            h('button', {
+              type: 'button', className: 'ps-row-toggle',
+              'aria-expanded': open,
+              'aria-label': (open ? t('collapseSection') : t('expandSection')) + ' ' + row.id,
+              onClick: () => api.toggleCollapsed(row.id),
+            }, open ? '▾' : '▸'),
+            h('code', { className: 'ps-row-id' }, row.id),
+            h('span', { className: 'ps-chip' }, 'cordis:group'),
             row.isolate !== undefined && row.isolate !== null && Object.keys(row.isolate).length > 0
-              ? h('span', { style: styles.badge }, 'isolate: ' + Object.keys(row.isolate).join(','))
+              ? h('span', { className: 'ps-chip' }, 'isolate: ' + Object.keys(row.isolate).join(','))
               : null,
-            !readOnly && api.selectedGroupId === row.id ? h('span', { style: styles.badgeWarn }, t('targetGroup', { id: row.id })) : null,
-            h('span', { style: { flex: '1 1 auto' } }),
-            readOnly ? null : h(React.Fragment, null,
-              h('button', { type: 'button', style: styles.buttonGhost, onClick: () => api.selectGroup(api.selectedGroupId === row.id ? null : row.id) }, '◎'),
-              h('button', { type: 'button', style: styles.buttonGhost, onClick: () => api.toggleIsolateEditor(row.id) }, 'isolate'),
-              h('button', { type: 'button', style: styles.buttonGhost, onClick: () => api.removeGroup(preset.id, row.id) }, t('removeGroup')))),
+            !readOnly && api.selectedGroupId === row.id ? h('span', { className: 'ps-chip ps-chip-info' }, t('targetGroup', { id: row.id })) : null,
+            h('span', { className: 'ps-grow' }),
+            readOnly ? null : h('div', { className: 'ps-row-actions' },
+              h('button', { type: 'button', className: 'ps-row-btn ps-row-extra', onClick: () => api.selectGroup(api.selectedGroupId === row.id ? null : row.id) }, '◎'),
+              h('button', { type: 'button', className: 'ps-row-btn ps-row-extra', onClick: () => api.toggleIsolateEditor(row.id) }, 'isolate'),
+              h('button', { type: 'button', className: 'ps-row-btn ps-row-extra', 'data-danger': 'true', onClick: () => api.removeGroup(preset.id, row.id) }, t('removeGroup')))),
           !readOnly && api.isolateEditorId === row.id
             ? h(IsolateEditor, { api, preset, row })
             : null,
           open
             ? row.config.length === 0
-              ? h('div', { style: styles.muted }, t('groupEmpty'))
-              : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+              ? h('div', { className: 'ps-group-empty' }, t('groupEmpty'))
+              : h('div', { className: 'ps-group-children' },
                   row.config.map((child) => h(RowView, { key: child.id, api, preset, row: child, depth: depth + 1, readOnly })))
             : null)
       }
+      const state = rowState(row)
       const offBundle = typeof row.name === 'string' && api.inactiveModules?.has(row.name) === true
-      const flagged = offBundle
-        ? { borderColor: 'color-mix(in srgb, var(--ps-warn) 55%, transparent)', background: 'color-mix(in srgb, var(--ps-warn) 10%, Canvas)', boxShadow: 'inset 2px 0 0 var(--ps-warn)' }
-        : {}
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
-        h('div', { className: 'ps-row', style: { ...styles.rowLine, marginLeft: depth * 12, opacity: rowState(row) === 'enabled' ? 1 : 0.62, ...flagged } },
-          h('span', { style: { ...styles.dot, opacity: rowState(row) === 'enabled' ? 0.8 : 0.2 } }),
-          h('span', { style: styles.rowName }, row.id),
-          h('code', { style: styles.code }, row.name),
-          offBundle ? h('span', { style: styles.badgeWarnYellow }, t('inactiveBadge')) : null,
-          h('span', { style: { flex: '1 1 auto' } }),
+      return h('div', { className: 'ps-row-wrap', style: { '--ps-depth': depth } },
+        h('div', { className: 'ps-row' + (offBundle ? ' ps-row-warn' : ''), 'data-state': state },
+          h('span', { className: 'ps-state-dot', 'data-state': state }),
+          h('code', { className: 'ps-row-id' }, row.id),
+          h('code', { className: 'ps-row-mod' }, row.name),
+          offBundle ? h('span', { className: 'ps-chip ps-chip-warn' }, t('inactiveBadge')) : null,
+          h('span', { className: 'ps-grow' }),
           h(RowActions, { api, preset, row, readOnly })),
         !readOnly && api.configEditorId === row.id
           ? h(ConfigEditor, { api, preset, row })
@@ -2035,13 +2264,13 @@ window.__ModuleLoader__.load({
       const t = api.t
       const [text, setText] = React.useState(() => JSON.stringify(row.isolate ?? {}, null, 2))
       const [error, setError] = React.useState('')
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, padding: '4px 6px' } },
-        h('div', { style: styles.muted }, t('isolateHint')),
-        h('textarea', { style: styles.textarea, value: text, spellCheck: false, onChange: (event) => setText(event.target.value) }),
-        error.length > 0 ? h('div', { style: styles.errorBox }, error) : null,
-        h('div', { style: { display: 'flex', gap: 6 } },
+      return h('div', { className: 'ps-subpanel' },
+        h('div', { className: 'ps-subpanel-hint' }, t('isolateHint')),
+        h('textarea', { className: 'ps-textarea', value: text, spellCheck: false, onChange: (event) => setText(event.target.value) }),
+        error.length > 0 ? h('div', { className: 'ps-alert ps-alert-error' }, error) : null,
+        h('div', { className: 'ps-btn-row' },
           h('button', {
-            type: 'button', style: styles.button,
+            type: 'button', className: 'ps-btn ps-btn-primary ps-btn-sm',
             onClick: () => {
               try {
                 const value = JSON.parse(text)
@@ -2055,7 +2284,7 @@ window.__ModuleLoader__.load({
               }
             },
           }, t('apply')),
-          h('button', { type: 'button', style: styles.button, onClick: () => api.toggleIsolateEditor(null) }, t('cancel'))))
+          h('button', { type: 'button', className: 'ps-btn ps-btn-ghost ps-btn-sm', onClick: () => api.toggleIsolateEditor(null) }, t('cancel'))))
     }
 
     function PackageView({ api, preset }) {
@@ -2068,21 +2297,25 @@ window.__ModuleLoader__.load({
         if (!groups.has(name)) groups.set(name, [])
         groups.get(name).push(row)
       })
-      if (groups.size === 0) return h('div', { style: styles.empty }, t('noRows'))
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+      if (groups.size === 0) return h('div', { className: 'ps-empty' }, t('noRows'))
+      return h('div', { className: 'ps-view-stack' },
         [...groups.entries()].map(([name, rows]) => {
           const open = collapsed[name] !== true
-          return h('div', { key: name, style: styles.card },
-            h('div', { style: styles.groupHead },
-              h('button', { type: 'button', style: styles.buttonGhost, onClick: () => setCollapsed({ ...collapsed, [name]: open }) }, open ? '▾' : '▸'),
-              h('span', { style: styles.packageName }, name),
-              h('span', { style: styles.badge }, rows.length + ' ' + t('rows'))),
+          return h('div', { key: name, className: 'ps-view-group' },
+            h('div', { className: 'ps-view-group-head' },
+              h('button', {
+                type: 'button', className: 'ps-row-toggle', 'aria-expanded': open,
+                'aria-label': (open ? t('collapseSection') : t('expandSection')) + ' ' + name,
+                onClick: () => setCollapsed({ ...collapsed, [name]: open }),
+              }, open ? '▾' : '▸'),
+              h('span', { className: 'ps-view-group-name' }, name),
+              h('span', { className: 'ps-chip' }, rows.length + ' ' + t('rows'))),
             open
-              ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-                  rows.map((row) => h('div', { key: row.id, style: styles.rowLine },
-                    h('span', { style: { ...styles.dot, opacity: rowState(row) === 'enabled' ? 0.8 : 0.2 } }),
-                    h('span', { style: styles.rowName }, row.id),
-                    h('span', { style: { flex: '1 1 auto' } }),
+              ? h('div', { className: 'ps-view-group-rows' },
+                  rows.map((row) => h('div', { key: row.id, className: 'ps-row', 'data-state': rowState(row) },
+                    h('span', { className: 'ps-state-dot', 'data-state': rowState(row) }),
+                    h('code', { className: 'ps-row-id' }, row.id),
+                    h('span', { className: 'ps-grow' }),
                     h(RowActions, { api, preset, row, readOnly: true }))))
               : null)
         }))
@@ -2117,10 +2350,10 @@ window.__ModuleLoader__.load({
           .catch((cause) => { if (alive) setError(String(cause.message ?? cause)) })
         return () => { alive = false }
       }, [preset.id, preset.plugins, managed, rowId])
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
-        h('div', { style: styles.toolbar },
+      return h('div', { className: 'ps-yaml-view' },
+        h('div', { className: 'ps-toolbar' },
           h('button', {
-            type: 'button', style: styles.button, disabled: text.length === 0,
+            type: 'button', className: 'ps-btn ps-btn-sm', disabled: text.length === 0,
             onClick: async () => {
               try {
                 await navigator.clipboard.writeText(text)
@@ -2131,9 +2364,9 @@ window.__ModuleLoader__.load({
               }
             },
           }, copied ? t('copied') : t('copyYaml')),
-          draft ? h('span', { style: styles.badgeWarn }, t('yamlDraft')) : null),
-        error.length > 0 ? h('div', { style: styles.errorBox }, t('yamlFailed') + ': ' + error) : null,
-        text.length > 0 ? h('pre', { style: styles.yaml }, text) : h('div', { style: styles.empty }, t('loading')))
+          draft ? h('span', { className: 'ps-chip ps-chip-warn' }, t('yamlDraft')) : null),
+        error.length > 0 ? h('div', { className: 'ps-alert ps-alert-error' }, t('yamlFailed') + ': ' + error) : null,
+        text.length > 0 ? h('pre', { className: 'ps-yaml' }, text) : h('div', { className: 'ps-empty' }, t('loading')))
     }
 
     function Drawer({ api }) {
@@ -2182,80 +2415,80 @@ window.__ModuleLoader__.load({
         && pkg.rows.every((row) => declared.has(row.moduleName)))
       const empty = usable.length === 0 && officialHost.length === 0 && inactiveUsable.length === 0
         && collectedListed.length === 0
-      const section = { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }
       const activeOpen = showActive || query.trim().length > 0
-      const sectionHead = (label, count, helpTitle, helpText) => h('div', { style: styles.sectionHead },
-        h('span', { style: styles.sectionTitle }, label + ' · ' + count),
+      const sectionHead = (label, count, helpTitle, helpText) => h('div', { className: 'ps-section-head' },
+        h('span', { className: 'ps-section-title' }, label + ' · ' + count),
         h(Help, { api, title: helpTitle, text: helpText }))
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0, flex: '1 1 auto' } },
-        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8, paddingBottom: 10, borderBottom: `1px solid ${tone(9)}` } },
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, padding: '0 2px' } },
-            h('span', { style: { ...styles.sectionTitle, margin: 0 } }, t('packages')),
-            h('span', { style: styles.badge }, packages.length),
-            h('span', { style: { flex: '1 1 auto' } }),
+      return h('div', { className: 'ps-drawer' },
+        h('div', { className: 'ps-drawer-head' },
+          h('div', { className: 'ps-drawer-title-row' },
+            h('span', { className: 'ps-drawer-title' }, t('packages')),
+            h('span', { className: 'ps-chip' }, packages.length),
+            h('span', { className: 'ps-grow' }),
             h(Help, { api, title: t('designHelp'), text: t('designRows') })),
           h('div', { className: 'ps-search-wrap' },
-            h(Icon, { name: 'search', size: 13 }),
+            h(Icon, { name: 'search', size: 14 }),
             h('input', {
-              className: 'ps-search', style: styles.search, value: query,
+              className: 'ps-input ps-search', value: query,
               placeholder: t('searchPackages'), 'aria-label': t('helpSearch'),
               onChange: (event) => setQuery(event.target.value),
             })),
           declared.size > 0
-            ? h('div', { style: { ...styles.packageMeta, padding: '0 2px' } }, t('filteredHint'))
+            ? h('div', { className: 'ps-drawer-hint' }, t('filteredHint'))
             : null),
-        h('div', { className: 'ps-scroll', 'data-ps-scroll': 'drawer', style: { display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0, flex: '1 1 auto', overflowY: 'auto', paddingRight: 6, paddingTop: 2, paddingBottom: 8 } },
+        h('div', { className: 'ps-scroll ps-drawer-list', 'data-ps-scroll': 'drawer' },
           empty
-            ? h('div', { style: styles.empty },
-                h('div', { style: { display: 'flex', justifyContent: 'center', marginBottom: 8, opacity: 0.5 } }, h(Icon, { name: 'package', size: 26 })),
+            ? h('div', { className: 'ps-empty' },
+                h(Icon, { name: 'package', size: 26 }),
                 t('emptyPackages'))
             : h(React.Fragment, null,
                 thirdUsable.length > 0
-                  ? h('div', { style: section },
+                  ? h('div', { className: 'ps-drawer-section' },
                       sectionHead(t('thirdPartyCollectable'), thirdUsable.length, t('thirdPartyCollectable'), t('helpCollect')),
                       thirdUsable.map((entry) => h(PackageCard, { key: 'active:' + entry.pkg.name, api, pkg: entry.pkg, rows: entry.rows })))
                   : null,
                 officialUsable.length > 0
-                  ? h('div', { style: section },
+                  ? h('div', { className: 'ps-drawer-section' },
                       sectionHead(t('officialCollectable'), officialUsable.length, t('officialCollectable'), t('helpCollect')),
                       officialUsable.map((entry) => h(PackageCard, { key: 'active:' + entry.pkg.name, api, pkg: entry.pkg, rows: entry.rows })))
                   : null,
                 inactiveUsable.length > 0
                   ? h(React.Fragment, null,
-                      h('div', { style: styles.inactiveBanner },
-                        h('span', { style: { flex: '1 1 auto' } }, t('inactiveBanner')),
+                      h('div', { className: 'ps-inactive-banner' },
+                        h('span', { className: 'ps-grow' }, t('inactiveBanner')),
                         h(Help, { api, title: t('inactiveTag'), text: t('inactiveHint') })),
                       thirdInactive.length > 0
-                        ? h('div', { style: section },
+                        ? h('div', { className: 'ps-drawer-section' },
                             sectionHead(t('thirdPartyInactive'), thirdInactive.length, t('thirdPartyInactive'), t('inactiveHint')),
                             thirdInactive.map((entry) => h(PackageCard, { key: 'inactive:' + entry.pkg.name, api, pkg: entry.pkg, rows: entry.rows })))
                         : null,
                       officialInactive.length > 0
-                        ? h('div', { style: section },
+                        ? h('div', { className: 'ps-drawer-section' },
                             sectionHead(t('officialInactive'), officialInactive.length, t('officialInactive'), t('inactiveHint')),
                             officialInactive.map((entry) => h(PackageCard, { key: 'inactive:' + entry.pkg.name, api, pkg: entry.pkg, rows: entry.rows })))
                         : null)
                   : null,
                 officialHost.length > 0
-                  ? h('div', { style: section },
-                      h('div', { style: styles.sectionHead },
+                  ? h('div', { className: 'ps-drawer-section' },
+                      h('div', { className: 'ps-section-head' },
                         h('button', {
-                          type: 'button',
-                          style: { ...styles.sectionTitle, background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', textAlign: 'left', padding: 0, display: 'inline-flex', alignItems: 'center', gap: 4 },
+                          type: 'button', className: 'ps-section-title ps-section-toggle',
+                          'aria-expanded': activeOpen,
                           onClick: () => setShowActive(!showActive),
                         }, (activeOpen ? '▾ ' : '▸ ') + t('hostActiveSection') + ' · ' + officialHost.length),
                         h(Help, { api, title: t('hostActiveSection'), text: t('hostActiveHint') })),
                       activeOpen ? officialHost.map((entry) => h(PackageCard, { key: 'host:' + entry.pkg.name, api, pkg: entry.pkg, rows: entry.rows })) : null)
                   : null,
                 collectedListed.length > 0
-                  ? h('div', { style: section },
+                  ? h('div', { className: 'ps-drawer-section' },
                       sectionHead(t('collectedSection'), collectedListed.length, t('collectedSection'), t('collectedHint')),
-                      collectedListed.map((pkg) => h('div', { key: 'collected:' + pkg.name, style: { ...styles.packageCard, opacity: 0.75 } },
-                        h('div', { style: styles.packageHead },
-                          h('div', { style: styles.pkgBody },
-                            h('span', { style: { ...styles.packageTitle, cursor: 'default' } }, api.resolveText(pkg.titles) ?? pkg.title ?? pkg.name),
-                            h('code', { style: styles.packageModule }, pkg.name)),
-                          h('span', { style: styles.badge }, t('collectedSection'))))))
+                      collectedListed.map((pkg) => h('div', { key: 'collected:' + pkg.name, className: 'ps-card ps-package ps-package-collected' },
+                        h('div', { className: 'ps-package-head' },
+                          h('div', { className: 'ps-pkg-body' },
+                            h('span', { className: 'ps-package-title' }, api.resolveText(pkg.titles) ?? pkg.title ?? pkg.name),
+                            h('code', { className: 'ps-package-module' }, pkg.name)),
+                          h('div', { className: 'ps-package-tags' },
+                            h('span', { className: 'ps-chip' }, t('collectedSection')))))))
                   : null)))
     }
 
@@ -2268,41 +2501,48 @@ window.__ModuleLoader__.load({
       const title = api.resolveText(pkg.titles) ?? pkg.title ?? pkg.name
       const description = api.resolveText(pkg.descriptions) ?? pkg.description ?? ''
       const displayName = title && title !== pkg.name ? title : pkg.name
-      return h('div', { className: 'ps-card ps-package', style: styles.packageCard },
-        h('div', { style: styles.packageHead },
-          h('div', { style: styles.pkgBody },
-            h('button', { type: 'button', style: styles.packageTitle, title: pkg.name, onClick: () => setOpen(!open) }, termNodes(displayName)),
-            displayName !== pkg.name ? h('div', { style: styles.packageModule, title: pkg.name }, pkg.name) : null),
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', marginLeft: 'auto' } },
-            h('span', { style: pkg.official ? styles.badge : styles.badgeWarn }, pkg.official ? t('officialTag') : t('thirdParty')),
-            inactive ? h('span', { style: styles.badgeWarnYellow, title: t('inactiveHint') }, t('inactiveTag')) : null,
-            pkg.presetOnly === true ? h('span', { style: styles.badgeWarn, title: t('presetOnlyHint') }, t('presetOnly')) : null,
+      return h('div', { className: 'ps-card ps-package' },
+        h('div', { className: 'ps-package-head' },
+          h('div', { className: 'ps-pkg-body' },
+            h('span', { className: 'ps-package-title', title: pkg.name }, termNodes(displayName)),
+            displayName !== pkg.name ? h('div', { className: 'ps-package-module', title: pkg.name }, pkg.name) : null),
+          h('div', { className: 'ps-package-tags' },
+            h('span', { className: pkg.official ? 'ps-chip' : 'ps-chip ps-chip-warn' }, pkg.official ? t('officialTag') : t('thirdParty')),
+            inactive ? h('span', { className: 'ps-chip ps-chip-warn', title: t('inactiveHint') }, t('inactiveTag')) : null,
+            pkg.presetOnly === true ? h('span', { className: 'ps-chip', title: t('presetOnlyHint') }, t('presetOnly')) : null,
             collectable.length === 0
               ? rows.some((row) => row.enabled)
-                ? h('span', { style: styles.badgeWarn, title: t('hostActiveHint') }, t('hostActive'))
-                : h('span', { style: styles.badgeWarn, title: t('conditionalHint') }, t('conditionalRow'))
-              : null,
-            h('button', { type: 'button', style: styles.buttonGhost, onClick: () => setOpen(!open), 'aria-label': open ? t('cancel') : t('config') }, open ? '▾' : '▸'))),
-        description.length > 0 ? h('div', { style: styles.packageDesc, title: description }, termNodes(description)) : null,
-        h('div', { style: styles.packageFoot },
-          h('span', { style: styles.packageMeta }, rows.length + ' ' + t('rows') + (collectable.length > 0 ? ' · ' + collectable.length + ' ' + t('collectableSection') : '')),
-          h('span', { style: { flex: '1 1 auto' } }),
-          collectable.length === 0
-            ? h('span', { style: { ...styles.muted, fontSize: 11 } }, inactive ? t('inactiveCollectNone') : t('collectNone'))
-            : h('button', {
-                type: 'button', style: styles.collectBtn,
-                onClick: () => api.collectPackage(pkg, collectable),
-              }, h(Icon, { name: 'plus', size: 12, style: { marginRight: 3, verticalAlign: '-2px' } }), mixed ? t('collectUsable') : t('collect'))),
-        open ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, marginTop: 2 } },
-          rows.map((row) => h('div', { key: row.id + ':' + row.moduleName, style: { ...styles.rowLine, background: 'transparent', borderColor: tone(6), fontSize: 11 } },
-            h('code', { style: { ...styles.code, flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, row.id || row.moduleName),
-            row.enabled ? h('span', { style: styles.badgeWarn }, t('hostActive')) : null,
-            row.bundleActive === false && row.bundleEnabled !== undefined
-              ? h('span', { style: row.bundleEnabled ? styles.badgeWarnYellow : styles.badge, title: row.bundleName ? row.bundleName : t('inactiveHint') }, row.bundleEnabled ? t('bundleEnabledTag') : t('bundleDisabledTag'))
-              : null,
-            row.disabled?.kind === 'platform' ? h('span', { style: styles.badgeWarn }, row.disabled.label) : null,
-            row.disabled?.kind === 'expression' ? h('span', { style: styles.badgeWarn, title: t('conditionalHint') }, t('conditional')) : null,
-            isCollectableRow(row) ? h('button', { type: 'button', style: styles.buttonGhost, onClick: () => api.collectPackage(pkg, [row]) }, t('collectRow')) : null)))
+                ? h('span', { className: 'ps-chip', title: t('hostActiveHint') }, t('hostActive'))
+                : h('span', { className: 'ps-chip ps-chip-warn', title: t('conditionalHint') }, t('conditionalRow'))
+              : null)),
+        description.length > 0 ? h('div', { className: 'ps-package-desc', title: description }, termNodes(description)) : null,
+        h('div', { className: 'ps-package-foot' },
+          h('span', { className: 'ps-package-meta' }, rows.length + ' ' + t('rows') + (collectable.length > 0 ? ' · ' + collectable.length + ' ' + t('collectableSection') : '')),
+          h('div', { className: 'ps-package-actions' },
+            collectable.length === 0
+              ? h('span', { className: 'ps-muted' }, inactive ? t('inactiveCollectNone') : t('collectNone'))
+              : h('button', {
+                  type: 'button', className: 'ps-btn ps-btn-sm ps-package-collect',
+                  onClick: () => api.collectPackage(pkg, collectable),
+                }, h(Icon, { name: 'plus', size: 12 }), mixed ? t('collectUsable') : t('collect')),
+            h('button', {
+              type: 'button', className: 'ps-icon-btn ps-icon-btn-sm ps-package-toggle',
+              'aria-expanded': open,
+              'aria-label': open ? t('collapseSection') : t('expandSection'),
+              title: open ? t('collapseSection') : t('expandSection'),
+              onClick: () => setOpen(!open),
+            }, open ? '▾' : '▸'))),
+        open
+          ? h('div', { className: 'ps-package-rows' },
+              rows.map((row) => h('div', { key: row.id + ':' + row.moduleName, className: 'ps-package-row' },
+                h('code', { className: 'ps-package-row-id' }, row.id || row.moduleName),
+                row.enabled ? h('span', { className: 'ps-chip' }, t('hostActive')) : null,
+                row.bundleActive === false && row.bundleEnabled !== undefined
+                  ? h('span', { className: row.bundleEnabled ? 'ps-chip ps-chip-warn' : 'ps-chip', title: row.bundleName ? row.bundleName : t('inactiveHint') }, row.bundleEnabled ? t('bundleEnabledTag') : t('bundleDisabledTag'))
+                  : null,
+                row.disabled?.kind === 'platform' ? h('span', { className: 'ps-chip ps-chip-warn' }, row.disabled.label) : null,
+                row.disabled?.kind === 'expression' ? h('span', { className: 'ps-chip ps-chip-warn', title: t('conditionalHint') }, t('conditional')) : null,
+                isCollectableRow(row) ? h('button', { type: 'button', className: 'ps-btn ps-btn-ghost ps-btn-sm', onClick: () => api.collectPackage(pkg, [row]) }, t('collectRow')) : null)))
           : null)
     }
 
@@ -2338,35 +2578,35 @@ window.__ModuleLoader__.load({
         }
         api.addRow(preset.id, { name: name.trim(), id: id.trim(), config: parsed })
       }
-      return h('div', { style: styles.card },
-        h('div', { style: styles.sectionTitle }, t('addRow')),
-        h('div', { style: styles.muted }, t('addRowHint')),
-        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+      return h('div', { className: 'ps-subpanel' },
+        h('div', { className: 'ps-subpanel-title' }, t('addRow')),
+        h('div', { className: 'ps-subpanel-hint' }, t('addRowHint')),
+        h('div', { className: 'ps-field-row' },
           h('input', {
-            style: { ...styles.input, flex: '1 1 220px' },
+            className: 'ps-input', style: { flex: '1 1 220px' },
             value: name,
             placeholder: t('moduleNamePlaceholder'),
             onChange: (event) => setName(event.target.value),
           }),
           h('input', {
-            style: { ...styles.input, flex: '0 1 150px' },
+            className: 'ps-input', style: { flex: '0 1 150px' },
             value: id,
             placeholder: t('rowIdPlaceholder'),
             onChange: (event) => setId(event.target.value),
           })),
         h('textarea', {
-          style: styles.textarea,
+          className: 'ps-textarea',
           value: config,
           placeholder: t('configJsonPlaceholder'),
           spellCheck: false,
           onChange: (event) => setConfig(event.target.value),
         }),
-        error.length > 0 ? h('div', { style: styles.errorBox }, error) : null,
-        h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
-          h('button', { type: 'button', style: styles.buttonPrimary, onClick: submit }, t('addRowConfirm')),
-          h('button', { type: 'button', style: styles.button, onClick: fillPersona }, t('personaTemplate')),
-          h('span', { style: { flex: '1 1 auto' } }),
-          h('button', { type: 'button', style: styles.buttonGhost, onClick: () => api.setAddRowOpen(false) }, t('cancel'))))
+        error.length > 0 ? h('div', { className: 'ps-alert ps-alert-error' }, error) : null,
+        h('div', { className: 'ps-btn-row' },
+          h('button', { type: 'button', className: 'ps-btn ps-btn-primary ps-btn-sm', onClick: submit }, t('addRowConfirm')),
+          h('button', { type: 'button', className: 'ps-btn ps-btn-sm', onClick: fillPersona }, t('personaTemplate')),
+          h('span', { className: 'ps-grow' }),
+          h('button', { type: 'button', className: 'ps-btn ps-btn-ghost ps-btn-sm', onClick: () => api.setAddRowOpen(false) }, t('cancel'))))
     }
 
     function PresetIdField({ api, preset }) {
@@ -2386,11 +2626,11 @@ window.__ModuleLoader__.load({
         const problem = api.renamePreset(preset.id, next)
         setError(problem ?? '')
       }
-      return h('div', { style: { display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' } },
-        h('span', { style: { ...styles.muted, fontSize: 11 } }, t('presetId')),
+      return h('span', { className: 'ps-meta-field' },
+        h('span', { className: 'ps-meta-label' }, t('presetId')),
         h(Help, { api, title: t('presetId'), text: t('helpId') }),
         h('input', {
-          style: { ...styles.input, width: 170, fontSize: 11, fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace' },
+          className: 'ps-meta-input ps-code',
           value: text,
           spellCheck: false,
           'aria-label': t('presetId'),
@@ -2403,28 +2643,28 @@ window.__ModuleLoader__.load({
             if (event.key === 'Enter') commit()
           },
         }),
-        error.length > 0 ? h('span', { style: { ...styles.badgeWarn, fontSize: 10 } }, error) : null)
+        error.length > 0 ? h('span', { className: 'ps-chip ps-chip-error' }, error) : null)
     }
 
     function SaveBar({ api }) {
       const t = api.t
       const dirty = api.dirty
-      return h('div', { style: styles.saveBar },
-        h('span', { style: { ...styles.dot, background: dirty ? 'var(--ps-warn)' : 'var(--ps-ok)' } }),
-        h('span', { style: dirty ? styles.badgeWarn : styles.badge }, dirty ? t('unsaved') : t('saved')),
+      return h('div', { className: 'ps-savebar' },
+        h('span', { className: 'ps-state-dot', 'data-state': dirty ? 'warn' : 'enabled' }),
+        h('span', { className: 'ps-save-status' }, dirty ? t('unsaved') : t('saved')),
         h(Help, { api, title: t('save'), text: t('saveCheckHint') }),
-        h('span', { style: { flex: '1 1 auto' } }),
-        h('button', { type: 'button', style: styles.button, disabled: !dirty || api.saving, onClick: () => api.discard() }, t('discard')),
-        h('button', { type: 'button', style: styles.buttonPrimary, disabled: !dirty || api.saving, onClick: () => api.save() }, api.saving ? t('saving') : t('save')))
+        h('span', { className: 'ps-grow' }),
+        h('button', { type: 'button', className: 'ps-btn ps-btn-sm', disabled: !dirty || api.saving, onClick: () => api.discard() }, t('discard')),
+        h('button', { type: 'button', className: 'ps-btn ps-btn-primary ps-btn-sm', disabled: !dirty || api.saving, onClick: () => api.save() }, api.saving ? t('saving') : t('save')))
     }
 
     function Editor({ api }) {
       const t = api.t
       const preset = api.selected
       if (preset === null) {
-        return h('div', { style: { ...styles.empty, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 9, padding: '44px 10px' } },
+        return h('div', { className: 'ps-empty ps-editor-empty' },
           h('div', null, t('emptyComposition')),
-          h('button', { type: 'button', style: styles.buttonPrimary, onClick: () => api.createBlank() }, t('emptyCreate')))
+          h('button', { type: 'button', className: 'ps-btn ps-btn-primary', onClick: () => api.createBlank() }, t('emptyCreate')))
       }
       const kind = preset.kind ?? 'created'
       const locked = preset.locked === true
@@ -2453,109 +2693,124 @@ window.__ModuleLoader__.load({
       const inactive = api.inactiveUsage(preset)
       const inactiveBundles = [...new Set(inactive.map((item) => item.bundle).filter((name) => name.length > 0))]
       const rootConflicts = api.rootRegistryConflicts(preset)
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 0 16px' } },
-        h('div', { style: styles.card },
-          h('div', { style: { display: 'flex', gap: 8, alignItems: 'flex-start', flexWrap: 'wrap' } },
-            h('div', { style: { flex: '1 1 240px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 } },
-              editable
-                ? h('input', { style: { ...styles.input, fontSize: 14, fontWeight: 650, padding: '6px 9px' }, value: preset.name ?? '', placeholder: kind === 'builtin' ? presetLabel(preset, api.resolveText) : t('name'), onChange: (event) => api.updatePreset(preset.id, { name: event.target.value }) })
-                : h('strong', { style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 15 } }, presetLabel(preset, api.resolveText)),
-              h('div', { style: styles.badgeRow },
-                api.canRenamePreset(preset.id)
-                  ? h(PresetIdField, { api, preset })
-                  : h('code', { style: styles.code }, preset.id),
-                h('span', { style: styles.badge }, kind === 'builtin' ? t('builtinTag') : kind === 'plugin' ? t('pluginTag') : t('createdTag')),
-                overridden ? h('span', { style: styles.badge }, t('overriddenTag')) : null,
-                disabled ? h('span', { style: styles.badgeWarn }, t('disablePreset')) : null,
-                locked ? h('span', { style: styles.badgeWarn }, t('locked')) : null,
-                preset.conflict !== undefined ? h('span', { style: styles.badgeWarn }, t('conflictId')) : null,
-                preset.broken ? h('span', { style: styles.badgeWarn }, t('broken')) : null)),
-            h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginLeft: 'auto' } },
-              editable
-                ? h('label', { style: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, opacity: 0.8 } },
-                    h('span', null, t('order')),
-                    h('input', { style: { ...styles.input, width: 60, flex: '0 0 60px', padding: '4px 6px' }, type: 'number', value: preset.order ?? '', placeholder: t('order'), onChange: (event) => api.updatePreset(preset.id, { order: event.target.value === '' ? undefined : Number(event.target.value) }) }),
-                    h(Help, { api, title: t('order'), text: t('helpOrder') }))
-                : preset.order !== undefined ? h('span', { style: styles.badge }, 'order ' + preset.order) : null,
-              locked ? h('button', { type: 'button', style: styles.button, onClick: () => api.setLocked(preset.id, false) }, t('unlock')) : null,
-              !locked && !runtimeOnly ? h('button', { type: 'button', style: styles.button, onClick: () => api.setLocked(preset.id, true) }, t('lock')) : null,
-              !locked && !runtimeOnly ? h('button', { type: 'button', style: styles.button, onClick: () => action.run() }, action.label) : null)),
+      return h('div', { className: 'ps-editor' },
+        h('header', { className: 'ps-editor-head' },
           editable
-            ? h('textarea', { style: { ...styles.input, minHeight: 38, resize: 'vertical', opacity: 0.9 }, value: preset.description ?? '', placeholder: t('description'), onChange: (event) => api.updatePreset(preset.id, { description: event.target.value }) })
-            : h('div', { style: { ...styles.muted, display: 'flex', alignItems: 'center', gap: 5 } },
-                sourceHint ?? t('lockedHint'),
+            ? h('input', {
+                className: 'ps-name-input', value: preset.name ?? '',
+                placeholder: kind === 'builtin' ? presetLabel(preset, api.resolveText) : t('name'),
+                'aria-label': t('name'),
+                onChange: (event) => api.updatePreset(preset.id, { name: event.target.value }),
+              })
+            : h('h2', { className: 'ps-editor-title' }, presetLabel(preset, api.resolveText)),
+          h('div', { className: 'ps-meta-row' },
+            api.canRenamePreset(preset.id)
+              ? h(PresetIdField, { api, preset })
+              : h('code', { className: 'ps-meta-code' }, preset.id),
+            h('span', { className: 'ps-chip' }, kind === 'builtin' ? t('builtinTag') : kind === 'plugin' ? t('pluginTag') : t('createdTag')),
+            overridden ? h('span', { className: 'ps-chip' }, t('overriddenTag')) : null,
+            disabled ? h('span', { className: 'ps-chip ps-chip-warn' }, t('disablePreset')) : null,
+            locked ? h('span', { className: 'ps-chip ps-chip-warn' }, t('locked')) : null,
+            preset.conflict !== undefined ? h('span', { className: 'ps-chip ps-chip-warn' }, t('conflictId')) : null,
+            preset.broken ? h('span', { className: 'ps-chip ps-chip-warn' }, t('broken')) : null,
+            h('span', { className: 'ps-grow' }),
+            editable
+              ? h('label', { className: 'ps-meta-field' },
+                  h('span', { className: 'ps-meta-label' }, t('order')),
+                  h('input', {
+                    className: 'ps-order-input', type: 'number', value: preset.order ?? '',
+                    placeholder: t('order'), 'aria-label': t('order'),
+                    onChange: (event) => api.updatePreset(preset.id, { order: event.target.value === '' ? undefined : Number(event.target.value) }),
+                  }),
+                  h(Help, { api, title: t('order'), text: t('helpOrder') }))
+              : preset.order !== undefined ? h('span', { className: 'ps-meta-label' }, 'order ' + preset.order) : null,
+            locked ? h('button', { type: 'button', className: 'ps-btn ps-btn-ghost ps-btn-sm', onClick: () => api.setLocked(preset.id, false) }, t('unlock')) : null,
+            !locked && !runtimeOnly ? h('button', { type: 'button', className: 'ps-btn ps-btn-ghost ps-btn-sm', onClick: () => api.setLocked(preset.id, true) }, t('lock')) : null,
+            !locked && !runtimeOnly ? h('button', { type: 'button', className: 'ps-btn ps-btn-ghost ps-btn-sm ps-meta-action', onClick: () => action.run() }, action.label) : null),
+          editable
+            ? h('textarea', {
+                className: 'ps-desc-input', rows: 1, value: preset.description ?? '',
+                placeholder: t('description'), 'aria-label': t('description'),
+                onChange: (event) => api.updatePreset(preset.id, { description: event.target.value }),
+              })
+            : h('div', { className: 'ps-hint-row' },
+                h('span', { className: 'ps-hint-text' }, sourceHint ?? t('lockedHint')),
                 h(Help, { api, title: t('helpPresetKinds'), text: sourceHint ?? t('lockedHint') })),
           !editable && typeof preset.description === 'string' && preset.description.length > 0
-            ? h('div', { style: styles.muted }, preset.description)
+            ? h('div', { className: 'ps-muted' }, preset.description)
             : null,
           editable && sourceHint !== null
-            ? h('div', { style: { ...styles.muted, fontSize: 11, display: 'flex', alignItems: 'center', gap: 5 } },
-                sourceHint,
+            ? h('div', { className: 'ps-hint-row' },
+                h('span', { className: 'ps-hint-text' }, sourceHint),
                 h(Help, { api, title: t('helpPresetKinds'), text: sourceHint }))
             : null,
           preset.conflict !== undefined
-            ? h('div', { style: styles.errorWarnBox },
-                h('div', { style: { flex: '1 1 auto', display: 'flex', flexDirection: 'column', gap: 3 } },
-                  h('div', { style: { fontWeight: 650 } }, t('conflictId') + ': ' + t('conflictIdHint')),
-                  h('div', { style: { fontSize: 11, opacity: 0.8 } }, (preset.conflict.rowIds ?? []).join(', '))),
-                h('button', { type: 'button', style: { ...styles.button, flex: '0 0 auto' }, onClick: () => api.renameForConflict(preset.id) }, t('renameConflict')))
+            ? h('div', { className: 'ps-alert ps-alert-error' },
+                h('div', { className: 'ps-alert-body' },
+                  h('div', { className: 'ps-alert-title' }, t('conflictId') + ': ' + t('conflictIdHint')),
+                  h('div', { className: 'ps-alert-text' }, (preset.conflict.rowIds ?? []).join(', '))),
+                h('button', { type: 'button', className: 'ps-btn ps-btn-sm', onClick: () => api.renameForConflict(preset.id) }, t('renameConflict')))
             : null),
         editable ? h(SaveBar, { api }) : null,
         rootConflicts.length > 0
-          ? h('div', { style: styles.errorWarnBox },
-              h('div', { style: { flex: '1 1 auto', display: 'flex', flexDirection: 'column', gap: 3 } },
-                h('div', { style: { fontWeight: 650, color: 'color-mix(in srgb, var(--ps-danger) 70%, currentColor)' } }, t('rootConflictWarning', { count: rootConflicts.length })),
-                rootConflicts.map((item) => h('div', { key: item.id + '|' + item.name, style: { display: 'flex', gap: 6, fontSize: 11, flexWrap: 'wrap' } },
-                  h('code', { style: { ...styles.code, color: 'inherit', opacity: 0.8 } }, item.id || '—'),
-                  h('code', { style: { ...styles.code, color: 'inherit', opacity: 0.8 } }, item.name)))),
+          ? h('div', { className: 'ps-alert ps-alert-error' },
+              h('div', { className: 'ps-alert-body' },
+                h('div', { className: 'ps-alert-title' }, t('rootConflictWarning', { count: rootConflicts.length })),
+                rootConflicts.map((item) => h('div', { key: item.id + '|' + item.name, className: 'ps-alert-line' },
+                  h('code', { className: 'ps-alert-code' }, item.id || '—'),
+                  h('code', { className: 'ps-alert-code' }, item.name)))),
               h(Help, { api, title: t('rootConflictShort'), text: t('rootConflictHint') }))
           : null,
         inactive.length > 0
-          ? h('div', { style: styles.inactiveWarnBox },
-              h('div', { style: { flex: '1 1 auto', display: 'flex', flexDirection: 'column', gap: 3 } },
-                h('div', { style: { fontWeight: 650 } }, t('inactiveWarning', { count: inactive.length, bundles: inactiveBundles.join(', ') })),
-                inactive.map((item) => h('div', { key: item.moduleName, style: { display: 'flex', gap: 6, fontSize: 11, flexWrap: 'wrap' } },
-                  h('code', { style: { ...styles.code, color: 'inherit', opacity: 0.8 } }, item.moduleName),
-                  h('span', { style: { opacity: 0.6 } }, '· ' + item.bundle)))),
+          ? h('div', { className: 'ps-alert ps-alert-warn' },
+              h('div', { className: 'ps-alert-body' },
+                h('div', { className: 'ps-alert-title' }, t('inactiveWarning', { count: inactive.length, bundles: inactiveBundles.join(', ') })),
+                inactive.map((item) => h('div', { key: item.moduleName, className: 'ps-alert-line' },
+                  h('code', { className: 'ps-alert-code' }, item.moduleName),
+                  h('span', { className: 'ps-alert-code' }, '· ' + item.bundle)))),
               h(Help, { api, title: t('inactiveTag'), text: t('inactiveHint') }))
           : null,
         preset.broken
-          ? h('div', { style: styles.errorBox },
-              h('div', { style: { fontWeight: 600, marginBottom: 4 } }, t('broken') + ': ' + preset.broken),
-              h('div', { style: styles.muted }, t('brokenHint')))
+          ? h('div', { className: 'ps-alert ps-alert-error' },
+              h('div', { className: 'ps-alert-body' },
+                h('div', { className: 'ps-alert-title' }, t('broken') + ': ' + preset.broken),
+                h('div', { className: 'ps-alert-text' }, t('brokenHint'))))
           : null,
-        api.notice !== null ? h('div', { style: styles.errorBox }, api.notice) : null,
-        h('div', { style: { ...styles.toolbar, justifyContent: 'space-between' } },
-          h('div', { className: 'ps-seg' },
-            h('button', { type: 'button', 'data-active': api.tab === 'compose', onClick: () => api.setTab('compose') }, t('composition')),
-            h('button', { type: 'button', 'data-active': api.tab === 'yaml', onClick: () => api.setTab('yaml') }, t('yaml'))),
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+        api.notice !== null ? h('div', { className: 'ps-alert', role: 'status' }, api.notice) : null,
+        h('div', { className: 'ps-editor-toolbar' },
+          h('div', { className: 'ps-tabs' },
+            h('button', { type: 'button', className: 'ps-tab', 'data-active': api.tab === 'compose', onClick: () => api.setTab('compose') }, t('composition')),
+            h('button', { type: 'button', className: 'ps-tab', 'data-active': api.tab === 'yaml', onClick: () => api.setTab('yaml') }, t('yaml'))),
+          h('div', { className: 'ps-toolbar-right' },
             api.tab === 'compose' && Array.isArray(preset.plugins)
-              ? h('div', { className: 'ps-seg' },
+              ? h('div', { className: 'ps-seg ps-seg-sm' },
                   h('button', { type: 'button', 'data-active': api.view === 'structure', onClick: () => api.setView('structure') }, t('viewStructure')),
                   h('button', { type: 'button', 'data-active': api.view === 'package', onClick: () => api.setView('package') }, t('viewPackage')))
               : null,
-            api.tab === 'compose' && editable ? h('span', { style: { ...styles.muted, fontSize: 11 } }, api.selectedGroupId === null ? t('targetRoot') : t('targetGroup', { id: api.selectedGroupId })) : null,
             api.tab === 'compose' && editable
-              ? h('button', { type: 'button', style: { ...styles.button, display: 'inline-flex', alignItems: 'center', gap: 4 }, onClick: () => api.setAddRowOpen(!api.addRowOpen) },
-                  h(Icon, { name: 'plus', size: 12 }), t('addRow'))
+              ? h('span', { className: 'ps-target-hint', title: api.selectedGroupId === null ? t('targetRoot') : t('targetGroup', { id: api.selectedGroupId }) }, api.selectedGroupId === null ? t('targetRoot') : t('targetGroup', { id: api.selectedGroupId }))
               : null,
             api.tab === 'compose' && editable
-              ? h('button', { type: 'button', style: styles.button, onClick: () => api.addGroup(preset.id) }, t('addGroup'))
+              ? h('button', { type: 'button', className: 'ps-btn ps-btn-ghost ps-btn-sm', 'aria-expanded': api.addRowOpen, onClick: () => api.setAddRowOpen(!api.addRowOpen) },
+                  h(Icon, { name: 'plus', size: 13 }), t('addRow'))
+              : null,
+            api.tab === 'compose' && editable
+              ? h('button', { type: 'button', className: 'ps-btn ps-btn-ghost ps-btn-sm', onClick: () => api.addGroup(preset.id) }, t('addGroup'))
               : null)),
         editable && api.tab === 'compose' && api.addRowOpen ? h(AddRowView, { api, preset }) : null,
         api.tab === 'yaml'
           ? h(YAMLView, { api, preset })
           : !Array.isArray(preset.plugins) || preset.plugins.length === 0
-            ? h('div', { style: styles.empty }, t('noRows'))
+            ? h('div', { className: 'ps-empty' }, t('noRows'))
             : api.view === 'structure'
-              ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 5 } },
+              ? h('div', { className: 'ps-tree' },
                   preset.plugins.map((row) => h(RowView, { key: row.id, api, preset, row, depth: 0, readOnly: !editable })))
               : h(PackageView, { api, preset }),
         editable && api.warnings.length > 0
-          ? h('div', { style: styles.card },
-              h('div', { style: styles.sectionTitle }, t('warnings') + ' · ' + api.warnings.length),
-              api.warnings.map((warning, index) => h('div', { key: index, style: styles.muted }, '• ' + warning)))
+          ? h('div', { className: 'ps-alert ps-alert-warn' },
+              h('div', { className: 'ps-alert-body' },
+                h('div', { className: 'ps-alert-title' }, t('warnings') + ' · ' + api.warnings.length),
+                api.warnings.map((warning, index) => h('div', { key: index, className: 'ps-alert-text' }, '• ' + warning))))
           : null)
     }
 
@@ -2687,7 +2942,8 @@ window.__ModuleLoader__.load({
         { label: t('custom'), items: options.filter((choice) => choice.kind !== 'builtin') },
       ]
       const baseSelect = h('select', {
-        style: { ...styles.input, fontSize: 12.5, padding: '6px 8px' },
+        id: 'ps-simple-base',
+        className: 'ps-select ps-simple-select ps-simple-base-select',
         value: workingId ?? baseId ?? '',
         'aria-label': t('simplePickBase'),
         onChange: (event) => pick(event.target.value),
@@ -2695,43 +2951,45 @@ window.__ModuleLoader__.load({
         group.items.map((choice) => h('option', { key: choice.id, value: choice.id }, presetChoiceLabel(choice, nameCounts, api.resolveText))))))
 
       return h('div', { className: 'ps-simple' },
-        h('div', null,
+        h('header', { className: 'ps-simple-head' },
           h('h2', { className: 'ps-simple-title' }, t('simpleTitle')),
           h('p', { className: 'ps-simple-intro' }, t('simpleIntro'))),
-        h('div', { style: styles.card },
-          h('div', { style: styles.sectionTitle }, t('simplePickBase')),
-          baseSelect,
+        h('section', { className: 'ps-simple-section' },
+          h('div', { className: 'ps-simple-base-row' },
+            h('label', { htmlFor: 'ps-simple-base', className: 'ps-simple-label' }, t('simplePickBase')),
+            baseSelect),
           working === null && base !== null && base.editable === false
-            ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 } },
-                h('span', { style: { ...styles.muted, fontSize: 11.5 } }, t('simpleReadonly')),
-                h('button', { type: 'button', style: styles.buttonPrimary, disabled: copying, onClick: () => void copyAndEdit() }, copying ? t('loading') : t('simpleCopyEdit')))
+            ? h('div', { className: 'ps-simple-status' },
+                h('span', null, t('simpleReadonly')),
+                h('button', { type: 'button', className: 'ps-btn ps-btn-primary ps-btn-sm', disabled: copying, onClick: () => void copyAndEdit() }, copying ? t('loading') : t('simpleCopyEdit')))
             : null,
           working === null && base !== null && base.editable !== false && base.locked === true
-            ? h('div', { style: { ...styles.muted, fontSize: 11.5, marginTop: 4 } }, t('simpleLocked'))
+            ? h('div', { className: 'ps-simple-status' }, t('simpleLocked'))
             : null,
           working !== null
-            ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, fontSize: 11, opacity: 0.62 } },
-                h('span', { style: { ...styles.dot, background: 'var(--ps-ok)' } }),
+            ? h('div', { className: 'ps-simple-status' },
+                h('span', { className: 'ps-state-dot', 'data-state': 'enabled' }),
                 h('span', null, t('simpleEditing') + ' · ' + (working.name || working.id)))
             : null),
         working === null
-          ? (base === null ? h('div', { style: styles.empty }, t('simpleEmpty')) : null)
+          ? (base === null ? h('div', { className: 'ps-empty' }, t('simpleEmpty')) : null)
           : h(React.Fragment, null,
-              h('div', { style: { ...styles.card, gap: 10 } },
+              h('section', { className: 'ps-simple-section' },
                 h('div', { className: 'ps-simple-block' },
                   h('label', { htmlFor: 'ps-simple-name', className: 'ps-simple-label' }, t('simpleName')),
                   h('input', {
                     id: 'ps-simple-name',
-                    style: { ...styles.input, fontSize: 14, fontWeight: 600, padding: '7px 9px' },
+                    className: 'ps-input ps-simple-input',
                     value: String(working.name ?? ''),
                     disabled: !editable,
                     onChange: (event) => api.updatePreset(working.id, { name: event.target.value }),
-                  })),
+                  }))),
+              h('section', { className: 'ps-simple-section' },
                 h('div', { className: 'ps-simple-block' },
                   h('label', { htmlFor: 'ps-simple-id', className: 'ps-simple-label' }, t('simpleId')),
                   h('input', {
                     id: 'ps-simple-id',
-                    style: { ...styles.input, fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace', fontSize: 12.5, padding: '6px 9px' },
+                    className: 'ps-input ps-simple-input ps-simple-id-input',
                     value: idText,
                     placeholder: t('simpleIdPlaceholder'),
                     disabled: !canEditId,
@@ -2745,54 +3003,54 @@ window.__ModuleLoader__.load({
                     idText.trim() === '' && working !== null
                       ? t('simpleIdBlankUses', { id: working.id })
                       : t('simpleIdHint')),
-                  idError !== null ? h('div', { className: 'ps-simple-error' }, idError) : null),
+                  idError !== null ? h('div', { className: 'ps-simple-error' }, idError) : null)),
+              h('section', { className: 'ps-simple-section' },
                 h('div', { className: 'ps-simple-block' },
                   h('label', { htmlFor: 'ps-simple-description', className: 'ps-simple-label' }, t('simpleDescription')),
                   h('input', {
                     id: 'ps-simple-description',
-                    style: { ...styles.input, fontSize: 12.5, padding: '6px 9px' },
+                    className: 'ps-input ps-simple-input',
                     value: String(working.description ?? ''),
                     placeholder: t('simpleDescriptionPlaceholder'),
                     disabled: !editable,
                     onChange: (event) => api.updatePreset(working.id, { description: event.target.value }),
                   }))),
-              h('div', { style: styles.card },
-                h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
-                  h('label', { htmlFor: 'ps-simple-persona', style: styles.sectionTitle }, t('simplePersona')),
+              h('section', { className: 'ps-simple-section' },
+                h('div', { className: 'ps-simple-label-row' },
+                  h('label', { htmlFor: 'ps-simple-persona', className: 'ps-simple-label' }, t('simplePersona')),
                   h(Help, { api, title: t('simplePersona'), text: t('simplePersonaHint') })),
                 persona !== null || editable
                   ? h(React.Fragment, null,
                       h('textarea', {
                         id: 'ps-simple-persona',
-                        className: 'ps-simple-persona',
-                        style: { ...styles.textarea, resize: 'vertical' },
+                        className: 'ps-textarea ps-simple-persona',
                         value: persona === null ? '' : String(persona.config?.prefix ?? ''),
                         placeholder: t('simplePersonaPlaceholder'),
                         disabled: !editable,
                         onChange: (event) => api.setPersona(working.id, event.target.value),
                       }),
                       persona === null
-                        ? h('div', { style: { ...styles.muted, fontSize: 11 } }, t('simplePersonaAdd'))
+                        ? h('div', { className: 'ps-simple-hint' }, t('simplePersonaAdd'))
                         : null)
-                  : h('div', { style: styles.muted }, t('simpleNoPersona')),
-                h('div', { style: { ...styles.muted, fontSize: 11 } }, t('simplePersonaHint'))),
-              locked ? h('div', { style: styles.badgeWarn }, t('simpleLocked')) : null,
+                  : h('div', { className: 'ps-muted' }, t('simpleNoPersona')),
+                h('div', { className: 'ps-simple-hint' }, t('simplePersonaHint'))),
+              locked ? h('div', { className: 'ps-simple-status' }, h('span', { className: 'ps-chip ps-chip-warn' }, t('simpleLocked'))) : null,
               !locked && working.kind !== 'created' && editable
-                ? h('div', { style: { ...styles.muted, fontSize: 11 } }, working.kind === 'builtin' ? t('builtinEditableHint') : t('overrideHint'))
+                ? h('div', { className: 'ps-simple-status' }, working.kind === 'builtin' ? t('builtinEditableHint') : t('overrideHint'))
                 : null,
-              h('div', { style: styles.saveBar },
-                h('span', { style: { ...styles.dot, background: api.dirty ? 'var(--ps-warn)' : 'var(--ps-ok)' } }),
-                h('span', { style: api.dirty ? styles.badgeWarn : styles.badge }, api.dirty ? t('unsaved') : t('saved')),
-                h('span', { style: { flex: '1 1 auto' } }),
-                h('button', { type: 'button', style: styles.button, disabled: !api.dirty || api.saving, onClick: () => api.discard() }, t('discard')),
-                h('button', { type: 'button', style: styles.buttonPrimary, disabled: !api.dirty || api.saving || idPending || idError !== null, onClick: () => void saveSimple() }, api.saving ? t('saving') : t('save'))),
-              api.notice !== null ? h('div', { style: styles.errorBox }, api.notice) : null,
-              notice !== null ? h('div', { style: styles.errorBox }, notice) : null,
+              h('div', { className: 'ps-savebar ps-simple-savebar' },
+                h('span', { className: 'ps-state-dot', 'data-state': api.dirty ? 'warn' : 'enabled' }),
+                h('span', { className: 'ps-save-status' }, api.dirty ? t('unsaved') : t('saved')),
+                h('span', { className: 'ps-grow' }),
+                h('button', { type: 'button', className: 'ps-btn ps-btn-sm', disabled: !api.dirty || api.saving, onClick: () => api.discard() }, t('discard')),
+                h('button', { type: 'button', className: 'ps-btn ps-btn-primary ps-btn-sm', disabled: !api.dirty || api.saving || idPending || idError !== null, onClick: () => void saveSimple() }, api.saving ? t('saving') : t('save'))),
+              api.notice !== null ? h('div', { className: 'ps-alert', role: 'status' }, api.notice) : null,
+              notice !== null ? h('div', { className: 'ps-alert', role: 'status' }, notice) : null,
               h('div', { className: 'ps-simple-foot' },
                 h('span', null, t('simpleDraftNote')),
                 h('span', null, t('simpleSavedElsewhere')),
-                h('span', { style: { flex: '1 1 auto' } }),
-                h('button', { type: 'button', style: styles.button, onClick: () => api.setPage('standard') }, t('simpleMore')))))
+                h('span', { className: 'ps-grow' }),
+                h('button', { type: 'button', className: 'ps-btn ps-btn-sm', onClick: () => api.setPage('standard') }, t('simpleMore')))))
     }
 
     function compareStateLabel(t, state) {
@@ -2811,7 +3069,7 @@ window.__ModuleLoader__.load({
       if (status === 'only-left') return { glyph: '−', color: 'var(--ps-danger)', label: t('compareLegendLeft') }
       if (status === 'only-right') return { glyph: '+', color: 'var(--ps-ok)', label: t('compareLegendRight') }
       if (status === 'state') return { glyph: '~', color: 'var(--ps-warn)', label: t('compareLegendState') }
-      if (status === 'config') return { glyph: 'Δ', color: '#4f7cff', label: t('compareLegendConfig') }
+      if (status === 'config') return { glyph: 'Δ', color: 'var(--ps-blue)', label: t('compareLegendConfig') }
       if (status === 'path') return { glyph: '↔', color: 'currentColor', label: t('compareLegendPath') }
       return { glyph: '=', color: 'var(--ps-ok)', label: t('compareLegendSame') }
     }
@@ -2864,7 +3122,7 @@ window.__ModuleLoader__.load({
       const preview = configPreviewOf(entry.config, t)
       return h('div', { className },
         h('div', { className: 'ps-cmp-main' },
-          h('span', { className: 'ps-cmp-state', style: { opacity: entry.state === 'disabled' ? 0.66 : 1 } },
+          h('span', { className: 'ps-cmp-state' + (entry.state === 'disabled' ? ' ps-cmp-state-off' : '') },
             h('span', { className: 'ps-cmp-dot', style: { background: compareStateColor(entry.state) } }),
             compareStateLabel(t, entry.state)),
           h('div', { className: 'ps-cmp-identity' },
@@ -2929,7 +3187,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'ps-cmp-pkg' },
         h('button', { type: 'button', className: 'ps-cmp-pkg-head', 'aria-expanded': open, onClick: () => setOpen(!open) },
           h('code', { className: 'ps-cmp-id' }, group.package || t('compareValueEmpty')),
-          h('span', { style: { flex: '1 1 auto' } }),
+          h('span', { className: 'ps-grow' }),
           chips,
           h('span', { className: 'ps-cmp-diffbar-action' }, open ? t('compareCollapse') + ' ▴' : t('compareExpand') + ' ▾')),
         open
@@ -2937,7 +3195,7 @@ window.__ModuleLoader__.load({
               group.items.map((item) => {
                 const meta = compareStatusMeta(t, item.status)
                 return h('div', { key: item.key, className: 'ps-cmp-pkg-row' },
-                  h('span', { className: 'ps-cmp-gutter', style: { color: meta.color, width: 18 } }, meta.glyph),
+                  h('span', { className: 'ps-cmp-gutter ps-cmp-pkg-glyph', style: { color: meta.color } }, meta.glyph),
                   h('code', { className: 'ps-cmp-id' }, item.id || t('compareValueEmpty')),
                   h('span', { className: 'ps-cmp-mod' }, item.name))
               }))
@@ -3034,8 +3292,7 @@ window.__ModuleLoader__.load({
         nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1)
       }
       const picker = (value, setValue, label) => h('select', {
-        className: 'ps-cmp-select',
-        style: styles.input,
+        className: 'ps-input ps-select ps-cmp-select',
         value: value ?? '',
         'aria-label': label,
         onChange: (event) => setValue(event.target.value),
@@ -3048,29 +3305,29 @@ window.__ModuleLoader__.load({
           source.status === 'ready' && stats !== null
             ? h('span', null, t('compareRowsShort', { rows: stats.rows, enabled: stats.enabled }))
             : source.status === 'error' ? h('span', null, t('error')) : h('span', null, t('compareLoading')),
-          source.draft ? h('span', { style: styles.badgeWarn }, t('compareDraft')) : null))
+          source.draft ? h('span', { className: 'ps-chip ps-chip-warn' }, t('compareDraft')) : null))
       const swap = () => {
         setLeftId(rightId)
         setRightId(leftId)
       }
       const legend = [
         [t('compareLegendSame'), 'transparent'],
-        [t('compareLegendLeft'), 'color-mix(in srgb, var(--ps-danger) 35%, transparent)'],
-        [t('compareLegendRight'), 'color-mix(in srgb, var(--ps-ok) 35%, transparent)'],
-        [t('compareLegendState'), 'color-mix(in srgb, var(--ps-warn) 35%, transparent)'],
-        [t('compareLegendConfig'), 'color-mix(in srgb, #4f7cff 35%, transparent)'],
-        [t('compareLegendPath'), 'color-mix(in srgb, currentColor 18%, transparent)'],
+        [t('compareLegendLeft'), 'color-mix(in srgb, var(--ps-danger) 45%, transparent)'],
+        [t('compareLegendRight'), 'color-mix(in srgb, var(--ps-ok) 45%, transparent)'],
+        [t('compareLegendState'), 'color-mix(in srgb, var(--ps-warn) 50%, transparent)'],
+        [t('compareLegendConfig'), 'color-mix(in srgb, var(--ps-blue) 50%, transparent)'],
+        [t('compareLegendPath'), 'color-mix(in srgb, var(--dsw-alias-label-primary) 24%, transparent)'],
       ]
       const problems = left.status === 'error' || right.status === 'error'
-        ? h('div', { style: styles.errorBox },
+        ? h('div', { className: 'ps-alert ps-alert-error ps-cmp-problem' },
             t('compareLoadFailed') + ': ' + (left.status === 'error' ? left.error : right.error),
-            h('button', { type: 'button', style: { ...styles.button, marginLeft: 8 }, onClick: () => { api.clearCompareCache?.(); setReload(reload + 1) } }, t('retry')))
+            h('button', { type: 'button', className: 'ps-btn ps-btn-sm', onClick: () => { api.clearCompareCache?.(); setReload(reload + 1) } }, t('retry')))
         : null
       return h('div', { className: 'ps-cmp' },
         h('div', { className: 'ps-cmp-head' },
           headerCell('left', leftId, left, leftStats, setLeftId),
-          h('div', { className: 'ps-cmp-headcell', style: { padding: 0, alignItems: 'center', justifyContent: 'center' } },
-            h('button', { type: 'button', style: { ...styles.buttonGhost, fontSize: 14, alignSelf: 'center' }, title: t('compareSwap'), 'aria-label': t('compareSwap'), onClick: swap }, '⇄')),
+          h('div', { className: 'ps-cmp-headcell ps-cmp-swap-cell' },
+            h('button', { type: 'button', className: 'ps-icon-btn ps-cmp-swap', title: t('compareSwap'), 'aria-label': t('compareSwap'), onClick: swap }, '⇄')),
           headerCell('right', rightId, right, rightStats, setRightId)),
         h('div', { className: 'ps-cmp-toolbar' },
           h('div', { className: 'ps-seg', role: 'group' },
@@ -3079,22 +3336,22 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ps-cmp-legend' }, legend.map(([label, color]) => h('span', { key: label, className: 'ps-legend-item' },
             h('span', { className: 'ps-legend-swatch', style: { background: color } }), label))),
           h(Help, { api, title: t('compareFieldDiff'), text: t('compareFieldDiffHint') }),
-          h('span', { style: { flex: '1 1 auto' } }),
-          compare !== null ? h('span', { style: { ...styles.muted, fontSize: 11 } }, t('compareDiffCount', { count: totalDiff })) : null,
-          h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, opacity: 0.8 } },
+          h('span', { className: 'ps-grow' }),
+          compare !== null ? h('span', { className: 'ps-muted ps-cmp-count' }, t('compareDiffCount', { count: totalDiff })) : null,
+          h('label', { className: 'ps-panel-toggle ps-cmp-onlydiff' },
             h('input', { type: 'checkbox', checked: onlyDiff, onChange: (event) => setOnlyDiff(event.target.checked) }),
             t('compareOnlyDiff')),
-          h('button', { type: 'button', style: styles.buttonGhost, onClick: () => { api.clearCompareCache?.(); setReload(reload + 1) } }, t('refresh'))),
-        leftId === rightId ? h('div', { style: { ...styles.muted, fontSize: 11 } }, t('compareSelf')) : null,
+          h('button', { type: 'button', className: 'ps-btn ps-btn-ghost ps-btn-sm', onClick: () => { api.clearCompareCache?.(); setReload(reload + 1) } }, t('refresh'))),
+        leftId === rightId ? h('div', { className: 'ps-muted ps-cmp-self' }, t('compareSelf')) : null,
         problems,
         left.status === 'loading' || right.status === 'loading' || left.status === 'idle' || right.status === 'idle'
-          ? h('div', { style: styles.empty }, t('compareLoading'))
+          ? h('div', { className: 'ps-empty' }, t('compareLoading'))
           : compare === null
             ? null
             : compare.items.length === 0
-              ? h('div', { style: styles.empty }, t('compareEmpty'))
+              ? h('div', { className: 'ps-empty' }, t('compareEmpty'))
               : items.length === 0
-                ? h('div', { style: styles.empty }, t('compareNoDiff'))
+                ? h('div', { className: 'ps-empty' }, t('compareNoDiff'))
                 : mode === 'package'
                   ? h('div', { className: 'ps-cmp-body' },
                       groupDiffByPackage(items).map((group) => h(PackageDiffRow, { key: group.package || '-', t, group })))
@@ -3803,115 +4060,109 @@ window.__ModuleLoader__.load({
         toggleCollapsed: (id) => setCollapsed((prev) => ({ ...prev, [id]: prev[id] !== true })),
       }
 
-      if (status.phase === 'loading' && state === null) return h('div', { style: styles.empty }, t('loading'))
+      if (status.phase === 'loading' && state === null) {
+        return h('div', { className: 'ps-root ps-loading-view' }, h('div', { className: 'ps-empty' }, t('loading')))
+      }
       if (status.phase === 'error') {
-        return h('div', { style: { padding: 18, display: 'flex', flexDirection: 'column', gap: 8 } },
-          h('div', { style: styles.errorBox }, t('error') + ': ' + status.message),
-          h('button', { type: 'button', style: styles.button, onClick: () => void load() }, t('retry')))
+        return h('div', { className: 'ps-root ps-error-view' },
+          h('div', { className: 'ps-alert ps-alert-error' }, t('error') + ': ' + status.message),
+          h('div', null, h('button', { type: 'button', className: 'ps-btn ps-btn-sm', onClick: () => void load() }, t('retry'))))
       }
 
-      return h('div', { className: 'ps-root', ref: rootRef, style: styles.root },
-        h('div', { className: 'ps-topbar', style: styles.topbar },
-          h('div', { className: 'ps-brand', style: styles.brand },
-            h('span', { style: styles.logo }, h(Icon, { name: 'spark', size: 16 })),
-            h('div', { style: { display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 } },
-              h('h1', { style: styles.title }, t('title')),
-              h('p', { className: 'ps-subtitle', style: styles.subtitle },
-                t(page === 'compare' ? 'compareSubtitle' : page === 'simple' ? 'simpleSubtitle' : 'subtitle')))),
+      return h('div', { className: 'ps-root', ref: rootRef },
+        h('div', { className: 'ps-topbar' },
+          h('div', { className: 'ps-brand' },
+            h('span', { className: 'ps-logo' }, h(Icon, { name: 'spark', size: 16 })),
+            h('h1', { className: 'ps-title', title: t(page === 'compare' ? 'compareSubtitle' : page === 'simple' ? 'simpleSubtitle' : 'subtitle') }, t('title'))),
           h('div', { className: 'ps-topnav' },
-            h('div', { className: 'ps-seg' },
+            h('div', { className: 'ps-seg', role: 'group' },
               [['simple', t('pageSimple')], ['standard', t('pageStandard')], ['compare', t('pageCompare')]].map(([key, label]) =>
                 h('button', { key, type: 'button', 'data-active': page === key, onClick: () => setPage(key) }, label)))),
           h('div', { className: 'ps-actions' },
-            state?.profile?.name ? h('span', { className: 'ps-profile', style: styles.profileChip }, h('span', { style: styles.profileDot }), 'profile: ' + state.profile.name) : null,
-            state?.hmr === false ? h('span', { style: styles.badgeWarn }, 'HMR off') : null,
+            state?.profile?.name
+              ? h('span', { className: 'ps-profile', title: 'profile: ' + state.profile.name },
+                  h('span', { className: 'ps-profile-dot' }),
+                  h('span', { className: 'ps-profile-text' }, 'profile: ' + state.profile.name))
+              : null,
+            state?.hmr === false ? h('span', { className: 'ps-chip ps-chip-warn' }, 'HMR off') : null,
             health !== null
               ? h('button', {
                   type: 'button', 'aria-label': t('healthCheck'), title: t('healthTitle'),
-                  style: {
-                    ...styles.button, display: 'inline-flex', alignItems: 'center', gap: 5,
-                    ...(health.errors > 0 ? { borderColor: 'color-mix(in srgb, var(--ps-danger) 45%, transparent)' } : {}),
-                  },
+                  className: 'ps-icon-btn ps-health-toggle', 'aria-expanded': healthOpen,
                   onClick: () => setHealthOpen(!healthOpen),
-                }, t('healthCheck'), health.errors > 0 ? h('span', { style: styles.badgeError }, health.errors) : null)
+                }, h(Icon, { name: 'check', size: 16 }), health.errors > 0 ? h('span', { className: 'ps-count' }, health.errors) : null)
               : null,
             cleanupCandidates.length > 0
               ? h('button', {
                   type: 'button', 'aria-label': t('cleanupButton'), title: t('cleanupTitle'),
-                  style: styles.button,
+                  className: 'ps-icon-btn ps-cleanup-toggle',
                   onClick: toggleCleanupOpen,
-                }, t('cleanupButton'))
+                }, h(Icon, { name: 'clean', size: 16 }), h('span', { className: 'ps-count ps-count-neutral' }, cleanupCandidates.length))
               : null,
             page === 'standard'
               ? h('button', {
                   type: 'button', 'aria-label': t('drawerToggle'), 'aria-pressed': drawerOpen,
                   title: t('drawerToggle'),
-                  style: { ...styles.iconButton, opacity: drawerOpen ? 1 : 0.55 },
+                  className: 'ps-icon-btn',
                   onClick: () => setDrawerOpen((open) => !open),
-                }, h(Icon, { name: 'package', size: 14 }))
+                }, h(Icon, { name: 'package', size: 16 }))
               : null,
             h(DesignNotes, { api }),
             h('button', {
-              type: 'button', style: styles.iconButton, title: t('refresh'), 'aria-label': t('refresh'),
+              type: 'button', className: 'ps-icon-btn', title: t('refresh'), 'aria-label': t('refresh'),
               onClick: () => void load(),
-            }, h(Icon, { name: 'refresh', size: 14 })))),
+            }, h(Icon, { name: 'refresh', size: 16 })))),
         state?.block?.missingComment === true
-          ? h('div', { className: 'ps-banner-warn', role: 'status', style: { ...styles.inactiveWarnBox, margin: '0 12px 8px', alignItems: 'center' } },
-              h('span', { style: { flex: '1 1 auto' } },
+          ? h('div', { className: 'ps-banner', role: 'status' },
+              h('span', { className: 'ps-grow' },
                 t('blockMissingComment'),
                 state?.block?.recoverable === true ? ' ' + t('blockMissingCommentAuto') : ''),
               state?.block?.recoverable === true
-                ? h('button', { type: 'button', style: { ...styles.button, flex: '0 0 auto' }, onClick: () => void api.repairBlock() }, t('blockMissingCommentFix'))
+                ? h('button', { type: 'button', className: 'ps-btn ps-btn-sm', onClick: () => void api.repairBlock() }, t('blockMissingCommentFix'))
                 : null)
           : state?.block?.foreign > 0
-            ? h('div', { className: 'ps-banner-warn', role: 'status', style: { ...styles.inactiveWarnBox, margin: '0 12px 8px', alignItems: 'center' } },
-                h('span', { style: { flex: '1 1 auto' } }, t('blockForeign').replace('{n}', String(state.block.foreign))))
+            ? h('div', { className: 'ps-banner', role: 'status' },
+                h('span', { className: 'ps-grow' }, t('blockForeign').replace('{n}', String(state.block.foreign))))
             : state?.block?.legacy === true
-              ? h('div', { className: 'ps-banner-warn', role: 'status', style: { ...styles.inactiveWarnBox, margin: '0 12px 8px', alignItems: 'center' } },
-                  h('span', { style: { flex: '1 1 auto' } }, t('blockLegacy')))
+              ? h('div', { className: 'ps-banner', role: 'status' },
+                  h('span', { className: 'ps-grow' }, t('blockLegacy')))
               : null,
         healthOpen && health !== null
-          ? h('div', { className: 'ps-health', role: 'status', style: { ...styles.card, margin: '0 12px 10px', gap: 8 } },
-              h('div', { style: styles.toolbar },
-                h('span', { style: { fontWeight: 650 } }, t('healthTitle')),
+          ? h('div', { className: 'ps-health ps-panel', role: 'status' },
+              h('div', { className: 'ps-panel-head' },
+                h('span', { className: 'ps-panel-title' }, t('healthTitle')),
                 health.presets === 0
-                  ? h('span', { style: styles.badge }, t('healthAllGood'))
-                  : h('span', { style: styles.badgeWarnYellow }, t('healthSummary', { presets: health.presets, errors: health.errors, warnings: health.warnings })),
-                h('span', { style: { flex: '1 1 auto' } }),
-                h('button', { type: 'button', style: styles.buttonGhost, onClick: () => setHealthOpen(false) }, t('healthClose'))),
+                  ? h('span', { className: 'ps-chip' }, t('healthAllGood'))
+                  : h('span', { className: 'ps-chip ps-chip-warn' }, t('healthSummary', { presets: health.presets, errors: health.errors, warnings: health.warnings })),
+                h('span', { className: 'ps-grow' }),
+                h('button', { type: 'button', className: 'ps-btn ps-btn-ghost ps-btn-sm', onClick: () => setHealthOpen(false) }, t('healthClose'))),
               health.presets === 0
-                ? h('div', { style: styles.muted }, t('healthChecked', { n: health.checked }))
-                : health.entries.filter((entry) => entry.issues.length > 0).map((entry) => h('div', { key: entry.id, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+                ? h('div', { className: 'ps-health-ok' }, t('healthChecked', { n: health.checked }))
+                : health.entries.filter((entry) => entry.issues.length > 0).map((entry) => h('div', { key: entry.id, className: 'ps-health-entry' },
                     h('button', {
-                      type: 'button',
-                      style: { ...styles.buttonGhost, alignSelf: 'flex-start', fontWeight: 600, fontSize: 12 },
+                      type: 'button', className: 'ps-health-entry-title',
                       onClick: () => { setSelectedId(entry.id); setPage('standard'); setHealthOpen(false) },
-                    }, entry.name, ' ', h('code', { style: styles.code }, entry.id)),
+                    }, entry.name, ' ', h('code', { className: 'ps-code ps-cleanup-meta' }, entry.id)),
                     entry.issues.map((issue, index) => h('div', {
                       key: entry.id + '-' + index,
-                      style: {
-                        display: 'flex', alignItems: 'baseline', gap: 6, fontSize: 11.5, lineHeight: 1.5,
-                        color: issue.severity === 'error'
-                          ? 'color-mix(in srgb, var(--ps-danger) 75%, currentColor)'
-                          : 'color-mix(in srgb, var(--ps-warn) 72%, currentColor)',
-                      },
-                    }, h('span', { style: { ...styles.dot, width: 5, height: 5 } }), healthIssueText(t, issue))))))
+                      className: 'ps-health-issue' + (issue.severity === 'error' ? ' ps-health-issue-error' : ''),
+                    }, h('span', { className: 'ps-dot', style: { marginTop: 6 } }), healthIssueText(t, issue))))))
           : null,
         cleanupOpen
-          ? h('div', { className: 'ps-cleanup', role: 'region', 'aria-label': t('cleanupTitle'), style: { ...styles.card, margin: '0 12px 10px', gap: 8 } },
-              h('div', { style: styles.toolbar },
-                h('span', { style: { fontWeight: 650 } }, t('cleanupTitle')),
-                h('span', { style: { flex: '1 1 auto' } }),
-                h('button', { type: 'button', className: 'ps-cleanup-close', style: styles.buttonGhost, onClick: closeCleanup }, t('cleanupClose'))),
-              h('div', { style: { ...styles.muted, lineHeight: 1.55 } }, t('cleanupHint')),
+          ? h('div', { className: 'ps-cleanup ps-panel', role: 'region', 'aria-label': t('cleanupTitle') },
+              h('div', { className: 'ps-panel-head' },
+                h('span', { className: 'ps-panel-title' }, t('cleanupTitle')),
+                h('span', { className: 'ps-grow' }),
+                h('button', { type: 'button', className: 'ps-btn ps-btn-ghost ps-btn-sm ps-cleanup-close', onClick: closeCleanup }, t('cleanupClose'))),
+              h('div', { className: 'ps-panel-hint' }, t('cleanupHint')),
               dirty
-                ? h('div', { className: 'ps-cleanup-dirty', style: styles.inactiveWarnBox }, t('cleanupDirty'))
+                ? h('div', { className: 'ps-cleanup-dirty ps-alert ps-alert-warn', role: 'status' }, t('cleanupDirty'))
                 : null,
               cleanupCandidates.length === 0
-                ? h('div', { style: styles.muted }, t('cleanupNone'))
+                ? h('div', { className: 'ps-panel-hint' }, t('cleanupNone'))
                 : h(React.Fragment, null,
-                    h('div', { style: styles.toolbar },
-                      h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, opacity: 0.78 } },
+                    h('div', { className: 'ps-panel-row' },
+                      h('label', { className: 'ps-panel-toggle' },
                         h('input', {
                           type: 'checkbox',
                           'aria-label': t('cleanupSelectAll'),
@@ -3921,25 +4172,21 @@ window.__ModuleLoader__.load({
                           onChange: toggleCleanupAll,
                         }),
                         t('cleanupSelectAll')),
-                      h('span', { style: { flex: '1 1 auto' } }),
+                      h('span', { className: 'ps-grow' }),
                       h('button', {
-                        type: 'button', className: 'ps-cleanup-prune', style: styles.button,
+                        type: 'button', className: 'ps-btn ps-btn-sm ps-cleanup-prune',
                         disabled: !cleanupCanRun, onClick: () => void runCleanup('prune'),
                       }, t('cleanupPrune')),
                       h('button', {
-                        type: 'button', className: 'ps-cleanup-delete',
+                        type: 'button', className: 'ps-btn ps-btn-sm ps-btn-danger ps-cleanup-delete',
                         'data-confirm': cleanupConfirm ? 'true' : 'false',
-                        style: {
-                          ...styles.button,
-                          ...(cleanupConfirm ? { borderColor: 'color-mix(in srgb, var(--ps-danger) 55%, transparent)' } : {}),
-                        },
                         disabled: !cleanupCanRun,
                         onClick: () => {
                           if (cleanupConfirm) void runCleanup('delete')
                           else setCleanupConfirm(true)
                         },
                       }, t(cleanupConfirm ? 'cleanupDeleteConfirm' : 'cleanupDelete'))),
-                    h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                    h('div', { className: 'ps-cleanup-list' },
                       cleanupCandidates.map((candidate) => {
                         const rows = Array.isArray(candidate.rows) ? candidate.rows : []
                         const modules = rows
@@ -3951,7 +4198,6 @@ window.__ModuleLoader__.load({
                         const locked = candidate.locked === true
                         return h('div', {
                           key: candidate.id, className: 'ps-cleanup-item', 'data-preset-id': candidate.id,
-                          style: { ...styles.rowLine, alignItems: 'flex-start', flexWrap: 'nowrap' },
                         },
                           h('input', {
                             type: 'checkbox',
@@ -3959,55 +4205,46 @@ window.__ModuleLoader__.load({
                             checked: selected,
                             disabled: locked || cleanupBusy,
                             onChange: () => toggleCleanupCandidate(candidate.id),
-                            style: { marginTop: 3 },
                           }),
-                          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: '1 1 auto' } },
-                            h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+                          h('div', { className: 'ps-cleanup-main' },
+                            h('div', { className: 'ps-cleanup-line' },
                               h('button', {
                                 type: 'button', className: 'ps-cleanup-name',
-                                style: { ...styles.buttonGhost, padding: 0, fontSize: 12.5, fontWeight: 600, opacity: locked ? 0.62 : 1 },
+                                'data-locked': locked ? 'true' : 'false',
                                 onClick: () => openCleanupPreset(candidate.id),
                               }, candidate.name || candidate.id),
-                              h('code', { style: styles.code }, candidate.id)),
-                            h('div', { style: { fontSize: 11.5, opacity: 0.72, lineHeight: 1.45, wordBreak: 'break-word' } },
+                              h('code', { className: 'ps-cleanup-meta' }, candidate.id)),
+                            h('div', { className: 'ps-cleanup-meta' },
                               t('cleanupRows', { n: rows.length }) + (modules.length > 0 ? ' · ' + modules.join(', ') : '')),
                             typeof candidate.groups === 'number' && candidate.groups > 0
-                              ? h('div', { style: { fontSize: 11.5, opacity: 0.72 } }, t('cleanupGroups', { n: candidate.groups }))
+                              ? h('div', { className: 'ps-cleanup-meta' }, t('cleanupGroups', { n: candidate.groups }))
                               : null,
                             candidate.emptyAfter === true
-                              ? h('div', { style: { fontSize: 11.5, color: 'color-mix(in srgb, var(--ps-warn) 78%, currentColor)' } }, t('cleanupEmptyAfter'))
+                              ? h('div', { className: 'ps-cleanup-meta ps-cleanup-meta-warn' }, t('cleanupEmptyAfter'))
                               : null,
                             locked
-                              ? h('div', { style: { fontSize: 11.5, color: 'color-mix(in srgb, var(--ps-danger) 72%, currentColor)' } }, t('cleanupLocked'))
+                              ? h('div', { className: 'ps-cleanup-meta ps-cleanup-meta-danger' }, t('cleanupLocked'))
                               : null))
                       }))),
               cleanupResult !== null
                 ? h('div', {
-                    className: 'ps-cleanup-result',
+                    className: 'ps-cleanup-result ps-alert ' + (cleanupResult.kind === 'error' ? 'ps-alert-error' : 'ps-alert-success'),
                     role: cleanupResult.kind === 'error' ? 'alert' : 'status',
                     'aria-label': t('cleanupActionResult'),
-                    style: cleanupResult.kind === 'error'
-                      ? { ...styles.errorBox, color: 'color-mix(in srgb, var(--ps-danger) 78%, currentColor)' }
-                      : {
-                          ...styles.card, padding: '7px 10px', fontSize: 12,
-                          borderColor: 'color-mix(in srgb, var(--ps-ok) 45%, transparent)',
-                          background: 'color-mix(in srgb, var(--ps-ok) 8%, Canvas)',
-                        },
                   }, cleanupResult.text)
                 : null)
           : null,
-        h('div', { style: styles.body },
+        h('div', { className: 'ps-body' },
           page === 'standard'
             ? h(React.Fragment, null,
-                h('aside', { className: 'ps-scroll', 'data-ps-scroll': 'left', style: { ...styles.column, ...styles.left } }, h(PresetColumn, { api })),
-                h('main', { className: 'ps-scroll', 'data-ps-scroll': 'editor', style: { ...styles.column, ...styles.middle } }, h(Editor, { api })),
+                h('aside', { className: 'ps-col ps-scroll ps-left', 'data-ps-scroll': 'left' }, h(PresetColumn, { api })),
+                h('main', { className: 'ps-col ps-scroll ps-middle', 'data-ps-scroll': 'editor' }, h(Editor, { api })),
                 drawerOpen
-                  ? h('aside', { style: { ...styles.right, display: 'flex', flexDirection: 'column', minHeight: 0 } },
-                      h(Drawer, { api }))
+                  ? h('aside', { className: 'ps-right' }, h(Drawer, { api }))
                   : null)
             : page === 'compare'
-              ? h('main', { className: 'ps-scroll', 'data-ps-scroll': 'page', style: { ...styles.column, flex: '1 1 auto', padding: 0 } }, h(ComparePage, { api }))
-              : h('main', { className: 'ps-scroll', 'data-ps-scroll': 'page', style: { ...styles.column, flex: '1 1 auto', padding: 0 } }, h(SimplePage, { api }))))
+              ? h('main', { className: 'ps-col ps-scroll ps-page', 'data-ps-scroll': 'page' }, h(ComparePage, { api }))
+              : h('main', { className: 'ps-col ps-scroll ps-page', 'data-ps-scroll': 'page' }, h(SimplePage, { api }))))
     }
 
     async function sidebarEntryEnabled() {
