@@ -4,7 +4,7 @@
 
 ## 为什么要有它
 
-DSH 的 Web 界面能查看预设配置（只读 YAML）、能把某个预设设为新任务默认，但不能创建或编辑预设。目前新增预设的唯一路径是开一个 Creator 会话让 Agent 写 YAML，或者手改 profile 的用户补丁层；内置预设（随宿主版本的 `presets/*.patch.yml`，0.3.0 起是 Standard、Chat、PTC、Minimal、Creator）也只能在设置页查看与设为默认。
+DSH 的 Web 界面能查看预设配置（只读 YAML）、能把某个预设设为新任务默认，但不能创建或编辑预设。目前新增预设的唯一路径是开一个 Creator 会话让 Agent 写 YAML，或者手改 profile 的用户补丁层；内置预设（随宿主版本的 `presets/*.patch.yml`，当前为 Standard、Chat、PTC、Minimal、Creator）也只能在设置页查看与设为默认。
 
 ## 它做什么
 
@@ -20,6 +20,7 @@ DSH 的 Web 界面能查看预设配置（只读 YAML）、能把某个预设设
 - 有改动的预设显示「未保存」，未改动的保持安静；预设项的排序数字 `#n` 在各自容器内右对齐。
 - 「锁定」对任意预设生效：锁定后工坊不改写、不删除它。
 - 删除即时生效，语义跟着声明位置走：自建 → 删插入行；覆盖 → 删覆盖行、恢复原声明；内置或插件声明本身 → 写禁用墓碑（可随时「启用」还原）。
+- **清理旧预设（显式清理，不做兼容/自动生成）**：顶栏只在存在候选时出现「清理旧预设」按钮；面板只列出引用了当前 DSH 版本已不存在插件（健康检查的 `missing` / `not-a-plugin`）的旧预设，勾选后可以一键「清理所选失效行」（递归移除命中失效模块的行，因此变空的组一并移除，其它行保持不动），或「删除所选预设」（自建删除插入行、覆盖还原当前原声明、其它层声明写禁用墓碑；删除需两段确认）。锁定的预设跳过并在面板中禁用；有未保存草稿时先保存或放弃。不自动迁移、不自动生成或改写其它行、不替换/猜测替代包。
 - **托管模块靠内容定位，注释只是说明**：`cordis.patch.yml` 里的 `# >>> dsh-preset-builder managed block …` 起始注释被删掉也不影响读写，工坊仍按 `preset-studio-<id>` 行与 agent-preset 声明认出模块，顶栏给出非阻断提示和「补回注释」。**模块没有末尾注释**：别的工具（如官方设置页）把新配置追加到文件末尾时，行会落在模块之后，不会被下次保存吞掉。0.6.x 写下的 `dsh-preset-studio` 旧注释与 `# <<< …` 末尾注释在下次保存时自动迁移。
 - 把包及其行收录进预设；多行包自动建同名包组，单行包直接呈现为一行。
 - 包抽屉只提供**静态禁用**的行（`disabled: true`，即预设专用行）；Host 已启用或由条件决定的行不提供收录入口，避免条件翻转后重复挂载。**整包都已启用的包不显示在抽屉里**（官方与第三方同一判据，原因见「设计说明」）；官方包在 Host 已启用的行仍折叠在「Host 管理」区。当前预设已声明的行也会被过滤掉。
@@ -56,6 +57,7 @@ DSH 的 Web 界面能查看预设配置（只读 YAML）、能把某个预设设
 - 不给 Agent 工具，不做跨 profile 共享。
 - 配置项说明按插件作者的源码注释原文显示（官方包多为英文），不做翻译；第三方包不在配置目录里时只列键、类型、默认值与范围。
 - 插件绝不改动托管块以外的内容；覆盖别的层的声明只在你保存该预设时发生，且可恢复默认或写墓碑撤销。
+- 旧预设不自动迁移、不自动生成；提供显式清理（剪除失效行 / 删除或还原），不做旧预设兼容层；不迁移 `config.mode` 或 ptc-runtime 旧配置键。
 
 规格见 [SPEC.md](SPEC.md)，英文说明见 [README.md](README.md)。
 
@@ -69,20 +71,20 @@ DSH 的 Web 界面能查看预设配置（只读 YAML）、能把某个预设设
 
 ## 状态
 
-v0.10.0 可安装，适配 DSH 0.3.0-rc.1（内置预设 standard / chat / ptc / minimal / cordis）。已在**独立 DSH 实例**（独立 `DSH_HOME` 与临时 profile）中验证：内置预设按安装目录动态识别并显示本地化名称；与内置预置同 id 的自建预设在列表里标「代号冲突」、保存被拒绝、改代号后保存成功且内置预设不受影响；直接编辑内置预设写入 `preset-chat` 覆盖行（`overridden: true`，仍属内置）、「恢复默认」还原宿主声明；禁用内置 `ptc` 写墓碑并可重新启用。界面侧复验了三页胶囊、标准页三栏、新建/改代号/收录/保存/锁定、简易页 ID 清空与保存、对比页 diffbar 与草稿对比、1366px 无横向溢出。纯函数单测 55 项通过。
+v0.11.0 可安装，适配 DSH 0.4.0-rc.1（内置预设仍为 standard / chat / ptc / minimal / cordis，从安装目录动态读取）。0.4.0-rc.1 上工坊代码未改，仅修复 UI 冒烟滚动断言（阈值改为实际可达的 `scrolled.top`）；新增显式「清理旧预设」：候选只来自健康检查的 `missing` / `not-a-plugin`，可剪除失效行（空组一并移除）或删除/还原预设，锁定的跳过，不做自动迁移或自动生成。隔离实例验证：68 项纯函数单测通过，UI 冒烟含清理 prune / delete 端到端流程通过（顶栏入口出现与消失、两段确认删除、健康检查 `errors: 0`、1366px 无横向溢出、无 page errors）。0.10.x 的验收记录（内置预设动态识别、代号冲突、覆盖/恢复/墓碑、简易页与对比页）见 SPEC 与 CHANGELOG。
 
 ## 验证
 
-- `node test/unit.mjs`：模块扫描与替换（内容定位、无末尾注释、旧格式迁移、追加行留在模块外）、空根替换、幂等、平台表达式解析、`!!js` 标签、覆盖/墓碑/锁定模型、多行块标量、仅预设包归并、内置预设目录发现、重复声明冲突判定、删除模式选择，以及对比契约（组状态继承、按 row id 对齐、启停/配置/分组差异分类、字段级配置摊平、重复 id、配置键序无关）。
-- `ci.yml`：push/PR 安装依赖、ESLint + 语法检查、55 项单测、`npm pack --dry-run`。
-- `pwsh test/ui-smoke.ps1`：隔离 UI 冒烟（临时 `DSH_HOME` + profile），断言 1366px 布局、对比页配置摘要/diffbar、简易页 ID 的清空/校验/保存链路；加 `-Screenshots` 另存视觉评审截图。
-- HTTP 冒烟：`/state`、`/preset-source`、`/save`、`/presets/delete`（delete / revert / disable 三种模式）、`/presets/enable`、`/presets/lock` 均通过；冲突 id 保存被拒绝，删除后 registry 立即消失，锁定期间保存载荷被忽略。
+- `node test/unit.mjs`：68 项通过——模块扫描与替换（内容定位、无末尾注释、旧格式迁移、追加行留在模块外）、空根替换、幂等、平台表达式解析、`!!js` 标签、覆盖/墓碑/锁定模型、多行块标量、仅预设包归并、内置预设目录发现、重复声明冲突判定、删除模式选择、清理旧预设纯函数（仅 `missing` / `not-a-plugin` 判失效、递归剪除、空组计数、保留原本空组、不改入参、候选判定），以及对比契约（组状态继承、按 row id 对齐、启停/配置/分组差异分类、字段级配置摊平、重复 id、配置键序无关）。
+- `ci.yml`：push/PR 安装依赖、ESLint + 语法检查、68 项单测、`npm pack --dry-run`。
+- `pwsh test/ui-smoke.ps1`：隔离 UI 冒烟（临时 `DSH_HOME` + profile），断言 1366px 布局、对比页配置摘要/diffbar、简易页 ID 的清空/校验/保存链路；新增清理旧预设端到端（种入两个带失效引用的旧预设、顶栏入口与 1366px 无溢出、只剪除所选预设的失效行、两段确认删除、候选清空、入口消失、面板可关闭、page errors 为空）。滚动断言按实际 `scrolled.top`，不再硬编码 900。加 `-Screenshots` 另存视觉评审截图。
+- HTTP 冒烟：`/state`、`/preset-source`、`/save`、`/presets/delete`（delete / revert / disable 三种模式）、`/presets/enable`、`/presets/lock` 均通过；冲突 id 保存被拒绝，删除后 registry 立即消失，锁定期间保存载荷被忽略。清理接口 `POST /plugins/preset-studio/presets/cleanup` 经 UI 冒烟的 prune / delete 流程覆盖。
 
 ## 发布
 
 日常发布由 GitHub Actions 完成，不手工 `npm publish`：
 
-- `ci.yml`：push/PR 安装依赖、ESLint + 语法检查、55 项单测、`npm pack --dry-run`。
+- `ci.yml`：push/PR 安装依赖、ESLint + 语法检查、68 项单测、`npm pack --dry-run`。
 - `publish.yml`：推 `v*` tag 触发，经 GitHub OIDC（Trusted Publishing）发布到 npm，并自动创建带 tgz 的 GitHub Release；tag 必须等于 `bundle/package.json` 的 version，否则先失败。
 - 发布动作：改代码 → 在 `bundle/` 下 `npm version patch|minor|major` → `git push --follow-tags`。
 - 只有首次建包允许人工 `npm publish`。
@@ -92,4 +94,4 @@ v0.10.0 可安装，适配 DSH 0.3.0-rc.1（内置预设 standard / chat / ptc /
 
 需要带 profile 的 DSH 桌面端。准备好 bundle 目录后，用 `plugin_manager` 的 `install_bundle` 指向本仓库的 `bundle/` 安装。
 
-命令在 `bundle/` 下运行：`npm install`、`npm run check`（ESLint + 语法）、`npm test`（55 项单测）。UI 冒烟从仓库根运行：`pwsh test/ui-smoke.ps1`（需要 `dsh`、`pnpm`、`ego-browser`，以及 full-access 终端）。契约见 [SPEC.md](SPEC.md)，领域词汇见 [GLOSSARY.md](GLOSSARY.md)，隔离 UI 冒烟步骤见 [test/ui-smoke.md](test/ui-smoke.md)。
+命令在 `bundle/` 下运行：`npm install`、`npm run check`（ESLint + 语法）、`npm test`（68 项单测）。UI 冒烟从仓库根运行：`pwsh test/ui-smoke.ps1`（需要 `dsh`、`pnpm`、`ego-browser`，以及 full-access 终端）。契约见 [SPEC.md](SPEC.md)，领域词汇见 [GLOSSARY.md](GLOSSARY.md)，隔离 UI 冒烟步骤见 [test/ui-smoke.md](test/ui-smoke.md)。

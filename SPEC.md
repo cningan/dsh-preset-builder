@@ -10,6 +10,8 @@ DSH 的 Agent 预设决定新会话可用的工具与运行方式。当前 Web �
 
 界面本身也有信息设计问题：1366px 下 332px 固定给包抽屉，编辑区被挤在中间；预设行上同时可能出现来源、已覆盖、已禁用、锁定、代号冲突、无法挂载、未保存七种标识，每种一种样式，读者无从判断哪个应当先处理。改版要解决的是「信息先看得懂，再谈好看」。
 
+宿主升级到 DSH 0.4.0-rc.1 后，旧预设可能仍引用已移除的包（如 workflow/Ralph 相关的 `@deepseek-ai/dsh-workflow-ptc`、`@deepseek-ai/dsh-tool-workflow`，或已被原生/PTC 工具注册表取代的 `@deepseek-ai/dsh-agent-tool-presentation` 选择器），这些不兼容的行会持续报错；用户明确不做旧预设的向后兼容，也不自动迁移或自动生成新预设，需要一个显式清理旧预设的路径。
+
 ## 方案
 
 一个同时提供 Host 与 Client 能力的 DSH profile 插件，包名 `dsh-preset-builder`，侧栏显示名「预设工坊」。
@@ -21,6 +23,7 @@ DSH 的 Agent 预设决定新会话可用的工具与运行方式。当前 Web �
 - 界面位置跨面板切换保留：侧栏切到别的面板会让主区组件卸载，因此页面、选中预设、结构/包视图、组合/YAML 标签页、折叠分组、收录目标组、包抽屉的折叠状态（以及对比页的 A/B 与过滤、简易页的基准）记在浏览器 `localStorage`，回来时恢复原位；预设数据仍每次从 Host 重读，未保存草稿不保留。
 - 布局与状态：标准页右栏（包抽屉）可收起，收起后编辑区直接使用这 332px；预设列的状态标识收敛为「来源 + 状态」两个维度、一套 chip——可执行的问题排在前，安静的标签折进 `+N`，并在自建小节给出图例。
 - 健康检查只覆盖「引用」层面：行引用的包是否存在/仍是插件、预设有没在 Loader 注册、代号是否冲突、覆盖的内置预设是否发生行漂移。顶栏「检查」打开报告，列表只对红项加一个点；不做后台常驻检测、不联网查 registry、不评价第三方插件质量、不猜手工副本的来源。
+- 显式「清理旧预设」入口：顶栏仅在存在候选时出现「清理旧预设」按钮；面板列出引用 `missing` / `not-a-plugin` 模块的旧预设，支持剪除失效行与删除/还原预设，锁定的跳过；不自动生成或迁移，也不改写其它行。
 - 对比页两种视图读同一份差异：默认「按行」（按 Loader row id 对齐，排查用），「按包」按模块的包归并，回答「换过去后哪个包多了/少了行、哪些行变了」，可展开到行。
 - 抽屉不再用「隐藏」表达收录结果：整个包都在当前预设里时，它出现在抽屉底部的「已收录」分组，并指向「结构」视图；没有自建预设、没有选中预设时，空状态各给一个「新建空白预设」按钮，而不是一句话。
 - 对比页：任选两个预设，按 Loader row id 对齐叶子行，左右分列展示全部行；中间标记列区分「只在 A / 只在 B / 启停不同 / 配置（字段级）不同 / 分组不同 / 相同」。有效状态考虑祖先组禁用，配置比较与键序无关；每侧在模块名下显示配置摘要，配置差异用整行 diffbar 展开到叶子字段；自定义预设直接读工作台草稿，官方/外部预设从 `/preset-source` 读取。
@@ -71,6 +74,9 @@ DSH 的 Agent 预设决定新会话可用的工具与运行方式。当前 Web �
 - 作为用户，当宿主更新新增了一个内置预设、而我的自建预设正好用了同一个 id 时，工坊会标出「代号冲突」并给出一键改代号，而不是让我的预设静默激活失败。
 - 作为用户，我可以禁用某个内置或插件声明的预设，让它从模式选择器消失，之后随时重新启用。
 - 作为用户，我点删除后预设立刻从列表和官方选择器里消失，不需要再点一次保存。
+- 作为用户，宿主升级后我能看到哪些旧预设还有与当前版本不兼容的引用，并一键只移除这些失效行，其它行保持不动。
+- 作为用户，我可以选择删除旧预设：自建预设删除插入行、覆盖预设还原当前原声明、外部声明写禁用墓碑。
+- 作为用户，锁定的预设不会被清理动到，面板会明确提示已锁定。
 
 ## 实现决策
 
@@ -119,12 +125,22 @@ DSH 的 Agent 预设决定新会话可用的工具与运行方式。当前 Web �
   - **只读且本地**：不生成、不改写任何配置，不调用模型、不发网络请求。
 - **不做的事**：不调用官方非公开内部 API；不手改内置预设所在的 bundle 文件（只在本 profile 的补丁层写覆盖行）；不改 `selectedDefault`。
 - **内置名单动态化**：`shippedPresetIds(extraDir)` 先按安装根定位（`process.resourcesPath` / `execPath`），再由 `shippedPresetDir(ctx)` 用 `@deepseek-ai/dsh-web-app/package.json` 的解析结果补一个候选目录，因此桌面 ASAR、npm 安装与源码检出三种布局都能读到内置预设清单；都读不到时退化为「只按 Loader 声明判断」，功能不中断。
+- **清理旧预设（显式清理，不做兼容层）**：用户明确不做旧预设的 backward compatibility、自动迁移或自动生成新预设；只提供显式的 data cleanup，识别旧预设里引用了当前版本已不存在插件的行，由用户预览后执行。
+  - **候选判定**：候选只来自健康检查中 `missing`（解析不到包/根入口）与 `not-a-plugin`（包存在但无根模块入口）两类问题；`unreadable`（读取失败）不是缺失证据，不纳入。`GET /state` 新增 `cleanup.candidates`，字段为 `id, name, kind, managed, overridden, locked, editable, rows:[{id,module}], groups, remaining, emptyAfter`；只列出可编辑预设（`editable: false` 跳过），锁定的预设仍列出但界面禁用操作。
+  - **纯函数规则**：`pruneInvalidRows(plugins, invalidModules)` 递归处理 `cordis:group`，只删除模块命中失效集合的叶子行，不修改入参；原本非空、清洗后为空的组整体移除并计入 `removedGroups`，原本空组保留；`disabled` 行或条件行只要模块失效同样删除，其它行原样保留。
+  - **HTTP 契约**：`POST /plugins/preset-studio/presets/cleanup`，请求 `{ revision, ids: string[], mode: 'prune' | 'delete' }`；响应含 `ok`、`mode`、`changed`（每项 `id`、`action`、`rows`、`groups`）、`skipped`（`missing` / `locked` / `not-editable` / `already-clean`）、`revision` 与 `applied`/`appliedNow`；revision 冲突返回 `{ ok: false, conflict: true }`；无变更不写盘。
+  - **prune**：只移除所选预设的失效行（及因此变空的组）。已有托管条目则更新其 `plugins`；外部声明（内置/插件）写覆盖行，内置预设写入前先按来源文件求值 `!!js` 配置；写盘前只对发生变更的预设调用 `probePresets` 做预挂载校验，失败不写。不补入新版内置预设新增的行。
+  - **delete**：自建预设移除插入行（`action: delete`）；覆盖条目移除覆盖行、恢复当前原声明（`action: revert`）；其它层声明写 `disabled: true` 墓碑（`action: disable`）。锁定或不可编辑的预设跳过；不自动替换包、不迁移语义配置。
+  - **与现有写入的关系**：清理复用托管块模型、`applyAndReconcile`（写盘 → HMR reconcile → 失败回滚）与 revision 冲突校验，和健康检查/覆盖写入共用同一份状态，不另建存储。
+  - **UI**：顶栏仅在 `state.cleanup.candidates.length > 0` 时出现「清理旧预设」按钮；面板说明只列出与当前 DSH 版本不兼容的旧预设、只移除失效行（空组一并移除）、不自动生成或改写其它行、删除按声明位置处理。默认全选未锁定候选，锁定项 checkbox 禁用并提示；两个动作是「清理所选失效行」与「删除所选预设」，删除需两段确认（第一次点击变为「确认删除所选预设」，第二次才执行，无浏览器 confirm 弹窗）；有未保存草稿（dirty）时禁用并提示先保存/放弃。成功后结果区显示「已清理 N 个预设，移除 M 行失效引用。」或「已处理 N 个预设。」并重新读取 `/state`，面板保持打开（候选清空时显示「没有需要清理的旧预设。」），顶栏按钮在候选为空时消失；失败/冲突显示在结果区；点击候选名可跳到标准页对应预设。
+  - **不做的事**：不自动迁移旧预设、不自动生成新预设、不自动替换或猜测替代包；不迁移 `config.mode`、`executionMode`、`scriptPersistence`、`replScoped` 等语义配置键；清理后旧预设可能仍表现为较旧的版本，要获得当前内置行为应直接使用内置预设或基于当前内置新建。
 
 ## 测试决策
 
 - 纯函数单测覆盖：模块扫描与替换（内容判定、无末尾注释、旧格式迁移）、slug 生成与冲突、预设结构校验、平台表达式解析、包级行归并、YAML 序列化（含 `!!js` 标签、块标量与多行往返）、**内置预设清单从目录发现**（合成 `presets/` 目录，只认 `*.patch.y[a]ml`）、**重复声明冲突判定**（自建与内置/插件声明）、**删除模式选择**（delete / revert / disable）。
-- 模块追加与混入：`document.add()` 追加的行留在模块外；模块中间混入的外来条目（provider 声明、外来 `- insert:` 组、顶层注释、CRLF、缺 `config.id` 的 agent-preset 行）保存后上移且不丢；接管覆盖条目与墓碑留在模块内；二次保存幂等；旧 `# <<<` 末尾注释在保存后消失。`test/unit.mjs` 41 项。
-- 标记迁移：0.6.x 的 `dsh-preset-studio` 旧标记块可被 `locateBlock()` 读取（`legacy: true`），保存后整块重写为 `dsh-preset-builder` 且块内容不变；旧标记块内的外来行同样上移；旧标记孤儿块修复时直接落成新标记；新旧标记混合（新 BEGIN + 旧 END）仍可定位。`/state` 的 `block.foreign` 与 `block.legacy` 有独立断言。`test/unit.mjs` 55 项（含本轮新增的 3 项目录/冲突/删除模式断言）。
+- 模块追加与混入：`document.add()` 追加的行留在模块外；模块中间混入的外来条目（provider 声明、外来 `- insert:` 组、顶层注释、CRLF、缺 `config.id` 的 agent-preset 行）保存后上移且不丢；接管覆盖条目与墓碑留在模块内；二次保存幂等；旧 `# <<<` 末尾注释在保存后消失。
+- 标记迁移：0.6.x 的 `dsh-preset-studio` 旧标记块可被 `locateBlock()` 读取（`legacy: true`），保存后整块重写为 `dsh-preset-builder` 且块内容不变；旧标记块内的外来行同样上移；旧标记孤儿块修复时直接落成新标记；新旧标记混合（新 BEGIN + 旧 END）仍可定位。`/state` 的 `block.foreign` 与 `block.legacy` 有独立断言。`test/unit.mjs` 68 项（含本轮新增的清理纯函数 8 项；此前已有目录/冲突/删除模式等断言）。
+- 清理旧预设单测（`bundle/lib/cleanup.mjs` 为 golden contract，8 项）：仅 `missing` 与 `not-a-plugin` 判定为失效模块（`unreadable` 不算）；递归剪除组内失效行；原本非空、剪后为空的组整体移除并计数，原本空组保留；保留组的属性与其它行；`disabled` 行/条件行模块失效同样剪除；不改入参；候选跳过不可编辑或无命中的预设，锁定项仍列出；嵌套组移除计数与剩余叶子数。
 - 可收录/冲突规则单测（`bundle/lib/rules.mjs` 为 golden contract）：已启用 bundle 只收静态禁用行；未开 Bundle 可收默认启用或静态禁用行、条件行不可收；Host 冲突按 Loader row id，Standard 的 `skill-filesystem` 与 Host 的 `skill-filesystem-global` 不冲突，同 id 才冲突，预设 `disabled: true` 不参与。
 - 多行配置验证：独立实例通过「添加行」加入 `@deepseek-ai/dsh-tool-web`，配置 `note` 填两行文本，保存后 `/state` 的 `config.note` 保留 `\n`，YAML 预览输出 `note: |-`；`persona` 模板加入后配置编辑器把 `section` 渲染为多行文本框。
 - 选中态验证：点击预设项后只保留背景填充与左侧强调条，不再出现焦点外框。
@@ -151,13 +167,14 @@ DSH 的 Agent 预设决定新会话可用的工具与运行方式。当前 Web �
 - 简易页验证：独立实例中选择 official standard →「复制并编辑」生成 `standard 简易版`，ID 为 `standard-simple`；清空 ID 后输入框为空且显示「留空自动生成」占位与当前 ID 提示，保存仍成功；改名称、描述、persona 后保存，`/preset-source?id=standard-simple` 的字段与输入一致，刷新后仍在且 ID 变为只读。输入非法 ID 时显示错误并禁用保存；放弃副本后选择框回到可用状态。
 - 三页导航验证：顶栏胶囊居中显示「简易」「标准」「对比」，副标题随页切换并在窄容器中省略；左侧预设项的排序数字 `#n` 在各自容器内右对齐。
 - 界面记忆验证（隔离实例 + Edge/CDP，本机无 `ego-browser` 时的替代驱动）：标准页选中 `ptc`、对比页设 A=`standard`/B=`minimal` 并勾选「只看差异」后，切到「插件」面板再回「预设工坊」，仍在对比页、A/B 与过滤保持；切回标准页选中项仍是 `ptc`；整页刷新后旧文档标记消失（确认真的换了文档）且仍落在同一页、同一预设；`localStorage` 的 `dsh.preset-studio.view.v1` 含 `page`/`selectedId`/`compare`，控制台无报错。同一流程已写入 `test/ui-smoke.mjs` 的结构断言。
-- 滚动记忆验证：对比页把 `[data-ps-scroll="page"]` 滚到 900（先派发 `wheel` 模拟用户输入），`localStorage.scroll.page` 记下同一值；切面板再回来时用 `requestAnimationFrame` 连续采样，凡内容已可滚动的帧都必须已经在 900（实测 151 帧中 0 帧停在顶部），终值等于记录值。用户自己滚到顶部记录为 0；页面重排造成的归零不覆盖记录。包抽屉在切页后回到 420，整页刷新后主列与包抽屉同样回到记录位置。同一流程（含序号与新预设保存）写入 `test/ui-smoke.mjs`；纯规则（`shouldRemember`/`shouldApply` 的窗口与一次性语义）在 `test/unit.mjs`。
+- 滚动记忆验证：对比页把 `[data-ps-scroll="page"]` 滚到目标值 900（先派发 `wheel` 模拟用户输入；0.4 下实际最大约 880，因此以实际 `scrolled.top` 为阈值），`localStorage.scroll.page` 记下同一值；切面板再回来时用 `requestAnimationFrame` 连续采样，凡内容已可达该偏移的帧都必须已经在记录位置，终值等于记录值。用户自己滚到顶部记录为 0；页面重排造成的归零不覆盖记录。包抽屉在切页后回到 420，整页刷新后主列与包抽屉同样回到记录位置。同一流程（含序号与新预设保存）写入 `test/ui-smoke.mjs`；纯规则（`shouldRemember`/`shouldApply` 的窗口与一次性语义）在 `test/unit.mjs`。
 - 复制官方预设验证：独立实例中「新建 → cordis」生成的副本在编辑器里显示具体 skills 路径而非表达式，点保存得到「已保存」、`/state` 出现 managed 预设且 `customSkillDirs[0]` 是字符串；把该行 `disabled` 去掉并塞入不存在的表达式再保存，`/save` 返回「哪一行 + 表达式 + 错误」的问题清单且文件不变；行保持禁用时同一表达式可以保存（Loader 不加载该行）。
 - 序号验证：官方预设 `order` 为 1–4 时新建空白预设得到 `#5`，已有 `#5` 时得到 `#6`；空白新建、复制、简易页复制三条路径共用同一规则。
 - 健康检查验证：空 profile 打开报告显示「没有发现问题」（有报错说明模块存在性误判）；引用一个不存在的包后刷新，报告列出该预设与该包。
 - 按包对比验证：对比页切「按包」后出现包分组、展开能看到行；切回「按行」原有断言不变。
 - 空状态验证：空 profile 打开工坊，预设列与编辑区各有一个「新建空白预设」按钮，点它生成可编辑的空白预设。
 - 包抽屉折叠验证：隔离实例里量 `main[data-ps-scroll="editor"]` 的宽度，点顶栏「包抽屉」后宽度增加 > 250px、`.ps-search` 消失，再点回来宽度一模一样；整页刷新后仍是上次的状态。
+- 清理旧预设验证（隔离实例，UI 冒烟）：种入两个带失效模块引用（`disabled: true`）的旧预设 `legacy-cleanup`、`legacy-delete`，顶栏出现「清理旧预设」入口且 1366px 无横向溢出；打开面板列出两者与失效模块名，未锁定项默认选中；只选 `legacy-cleanup` 执行 prune，验证只删除该预设的失效行、`persona` 行与另一个预设保持、该预设离开候选并显示清理计数；只选 `legacy-delete` 点「删除所选预设」，第一次点击只变为「确认删除所选预设」且不删除，第二次才执行；删除后该预设消失、健康检查 `errors: 0`、候选清空、顶栏入口消失、面板可关闭、page errors 为空。
 - 验证不得修改真实 profile 托管块以外的内容；验证用预设用后删除。
 - 不通过「请求成功」判断功能可用，以界面可见结果与 registry 列表为准。
 
@@ -174,6 +191,7 @@ DSH 的 Agent 预设决定新会话可用的工具与运行方式。当前 Web �
 - 简易页的模板、批量操作与更多高级配置（当前只改名称、ID、描述与人设）。
 - 自动翻译或改写插件作者写的说明文字；说明按源码注释原文显示。
 - 把说明做成可编辑内容，或据此替用户生成配置建议——说明只读，改配置仍由用户自己动手。
+- 不做旧预设自动迁移、不自动生成新预设、不自动替换或猜测替代包；不做 `config.mode` 或 ptc-runtime 旧配置键（`executionMode`/`scriptPersistence`/`replScoped`）迁移；兼容与迁移只保留为显式清理/删除。
 
 ## 备注
 
@@ -194,4 +212,5 @@ DSH 的 Agent 预设决定新会话可用的工具与运行方式。当前 Web �
 - 界面记忆按浏览器源隔离：换浏览器、换端口或用无痕窗口都回到默认布局；同一源下的多个窗口共享一份记录，后写者生效；清掉站点数据等于重置视图。
 - 界面记忆只覆盖位置、不含草稿：离开页面时未保存的改动仍按原行为丢弃，需要保留时先保存。
 - **DSH 0.3.0-rc.1 升级复盘**：上一次正式发布是 0.2.2-rc.5；0.3.0-rc.1 随 `@deepseek-ai/dsh-web-app` 新增了内置预设 `chat`（`presets/chat.patch.yml`，`order: 2`，不写 `name`）。工坊当时把内置名单硬编码为 minimal/standard/ptc/cordis 四项，于是：① 内置 `chat` 被误判为「其它插件声明」，在工坊里显示成「外部」预设；② 用户此前自建的「聊天」（id 恰为 `chat`）与它撞 id，`register()` 抛 `Duplicate agent preset: chat`，该行激活失败、模式选择器里消失——用户感知为「插件失效」。修复分三处：内置名单改为从安装目录动态读取；`/state` 增加 `conflict` 并让界面提供改代号；`/save` 拒绝创建与其它层声明同 id 的预设。声明格式、registry 服务与槽位 API 在 0.2.2-rc.5 → 0.3.0-rc.1 之间没有破坏本插件的改动（调研见 `docs/upgrade-0.3.md`）。
+- **DSH 0.4.0-rc.1 升级复盘**：相对 0.3.0-rc.1，宿主变化要点：0.3.0-rc.2 内置 `chat` 的 `chat-tools` 收敛工具与工作目录提示；0.3.0-rc.3 移除 workflow 与 Ralph 包（`@deepseek-ai/dsh-workflow-ptc`、`@deepseek-ai/dsh-tool-workflow`、`@deepseek-ai/dsh-tool-ralph` 等）；0.3.0-rc.4 移除 `@deepseek-ai/dsh-agent-tool-presentation`，改用原生/PTC 工具注册表并删除 `config.mode`；0.4.0-alpha.2 PTC 运行时移除 `executionMode`/`scriptPersistence`/`replScoped` 等；Web 路由默认 `auth: 'required'`；registry `register` 返回 Promise。结论：工坊代码基本免改——内置名单仍动态读取（standard/chat/ptc/minimal/cordis 五个），声明格式未变，`probePresets` 已按 Promise 处理，插件沿用默认 `required` 鉴权、在已认证界面内正常；唯一失败是 `test/ui-smoke.mjs` 滚动断言硬编码阈值 900 而新版对比页最大滚动 880，已改为以实际 `scrolled.top` 为阈值。真实 profile 的旧预设 `ptc-mini`、`cordis-ptc` 仍带已移除包（`disabled: true`），健康检查报 `missing`，0.4 已移除这两个包；按用户决定不做兼容层/自动迁移，改为 0.11.0 的显式「清理旧预设」。详见 `docs/upgrade-0.4.md`。
 - **不做版本钉子**：本插件不声明 `engines.dsh`，也不声明 DSH peer 依赖。DSH 处于 rc 阶段，宿主每次升级都可能落在范围外；拒绝加载（incompatible-version）会让用户直接失去整个工坊，而本插件的失败面是可降级的（状态读取失败 → 三态错误提示；内置名单读不到 → 退化为按 Loader 声明判断；覆盖写入失败 → 拒绝保存并保留现场）。相对地，契约抗升级靠「动态发现 + 能力探测 + 预挂载校验 + 冲突可见」，而不是靠版本号拦住。

@@ -4,7 +4,7 @@ A DSH profile plugin that adds a left-sidebar workspace for building custom Agen
 
 ## Why
 
-DSH's Web UI can show a preset's configuration (read-only YAML) and make one the default for new tasks, but it cannot create or edit a preset. Today the only way to add one is a Creator-mode session where an Agent writes the YAML, or hand-editing the profile patch layer. Meanwhile the official four presets (Minimal, Standard, PTC, Creator) must stay untouched.
+DSH's Web UI can show a preset's configuration (read-only YAML) and make one the default for new tasks, but it cannot create or edit a preset. Today the only way to add one is a Creator-mode session where an Agent writes the YAML, or hand-editing the profile patch layer. The built-in presets (shipped with the host under `presets/*.patch.yml`; currently Standard, Chat, PTC, Minimal, Creator) can only be viewed and set as default in the settings page.
 
 ## What it does
 
@@ -18,6 +18,7 @@ DSH's Web UI can show a preset's configuration (read-only YAML) and make one the
 - Presets with pending changes show a "unsaved" badge; untouched presets stay quiet.
 - Presets declared by other bundles are editable like your own; any preset can be **locked** to opt out of management.
 - Deleting takes effect immediately and follows where the declaration lives: a created preset drops its insert row; an override drops the override row and restores the original declaration; a built-in or plugin declaration itself gets a disabled tombstone (enable it again at any time).
+- **Clean up old presets (explicit cleanup, no compatibility layer or auto-generation)**: a "清理旧预设" (Clean up old presets) button appears in the top bar only when candidates exist. The panel lists old presets that reference plugins no longer present in the current DSH version (the health check's `missing` / `not-a-plugin` issues); after selecting them you can run "清理所选失效行" (prune selected stale rows) — recursively removing rows whose module is gone, dropping groups that become empty and keeping every other row unchanged — or "删除所选预设" (delete selected presets): created presets drop their insert row, overrides revert to the current declaration, declarations from other layers get a disabled tombstone; deletion needs two-step confirmation. Locked presets are skipped and disabled in the panel; unsaved drafts must be saved or discarded first. Nothing is auto-migrated, auto-generated or rewritten, and no replacement package is substituted or guessed.
 - **The managed module is located by content; comments are documentation**: deleting the `# >>> dsh-preset-builder managed block …` opening comment does not affect reads or writes — the Workshop still recognises the module from its `preset-studio-<id>` rows and agent-preset declarations, and offers a non-blocking **Restore comment** action. **The module has no closing comment**: when another tool (the official settings page, for example) appends config to the end of the file, the row lands after the module and is never swallowed by the next save. Legacy `dsh-preset-studio` comments and `# <<< …` closing markers are migrated on the next save.
 - Collect packages and their rows into the preset, with automatic package groups for multi-row packages.
 - The package drawer only offers **statically disabled** rows (`disabled: true`, i.e. preset-only rows); rows active in the Host or decided by a condition stay uncollectable so a later condition flip cannot register the plugin twice. **A package whose rows are all active is not shown at all** (official and third-party alike; see Design notes); official rows active in the Host remain folded under "Host-managed". Rows already declared in the current preset are filtered out too.
@@ -54,6 +55,7 @@ Declarations are written into the profile's user patch layer as a marked managed
 - No Agent tool and no cross-profile sharing.
 - Descriptions are shown as the plugin author wrote them (mostly English for official packages); they are not translated. A third-party package the catalog does not cover lists keys, types, defaults and ranges only.
 - The plugin never edits anything around the managed block, and it only rewrites another preset's declaration after an explicit adoption (a tombstone makes that reversible).
+- Old presets are never auto-migrated or auto-generated; the Workshop offers explicit cleanup instead (prune stale rows / delete or restore). There is no compatibility layer for old presets and no migration of `config.mode` or old ptc-runtime config keys.
 
 Specification: [SPEC.md](SPEC.md). Chinese README: [README.zh.md](README.zh.md).
 
@@ -67,20 +69,20 @@ Install this repository's `bundle/` as a bundle through DSH's `plugin_manager` (
 
 ## Status
 
-v0.10.0 installable, adapted to DSH 0.3.0-rc.1 (built-in presets standard / chat / ptc / minimal / cordis). Verified in an **isolated DSH instance** (separate `DSH_HOME` and a temporary profile): built-ins are discovered from the installation and show localized names; a created preset reusing a built-in id is marked as an ID conflict, its save is refused, and a rename makes it save while the built-in stays; editing a built-in writes a `preset-chat` override row (`overridden: true`, still built-in) and restoring the default returns to the shipped declaration; disabling `ptc` writes a tombstone and enabling it restores it. UI re-checked for the three-page capsule, three-column layout, create/rename/collect/save/lock, the simple page's ID clearing and save, the compare page's config diffbar and draft comparison, and no horizontal overflow at 1366px. 55 pure checks pass.
+v0.11.0 installable, adapted to DSH 0.4.0-rc.1 (built-in presets are still standard / chat / ptc / minimal / cordis, discovered from the installation). On 0.4.0-rc.1 the Workshop code itself needed no change; only the UI smoke's scroll assertion was fixed (the threshold now uses the actually reachable `scrolled.top`). New explicit "clean up old presets": candidates come only from the health check's `missing` / `not-a-plugin` issues; you can prune stale rows (empty groups are removed too) or delete/restore presets, locked presets are skipped, and there is no auto-migration or auto-generation. Verified in an isolated instance: 68 pure checks pass, and the UI smoke passes including the cleanup prune/delete end-to-end flow (top-bar entry appears and disappears, two-step delete confirmation, health check `errors: 0`, no horizontal overflow at 1366px, no page errors). The 0.10.x acceptance record (dynamic built-in discovery, ID conflicts, overrides/revert/tombstones, Simple and Compare pages) is in SPEC and CHANGELOG.
 
 ## Verification
 
-- `node test/unit.mjs`: managed-block round trip, empty-root insertion, idempotence, platform expression parsing, `!!js` tags, shipped-preset discovery, duplicate-declaration conflicts, delete-mode selection, the override/tombstone/lock model, multiline block scalars, preset-only package merging, and the comparison contract (group-state inheritance, row-id alignment, state/config/path classification, field-level config flattening, duplicate ids, key-order-independent configs).
-- `ci.yml`: install, ESLint + syntax checks, 55 unit checks, and `npm pack --dry-run` on push/PR.
-- `pwsh test/ui-smoke.ps1`: isolated UI smoke (temporary `DSH_HOME` + profile) asserting the 1366px layout, compare previews/diffbar, and the Simple-page ID empty-state/validation/save path. Add `-Screenshots` for the visual review.
-- HTTP smoke: `/state`, `/preset-source`, `/save`, `/presets/delete` (delete / revert / disable), `/presets/enable` and `/presets/lock`; a conflicting id is refused on save, deletion removes the preset from the registry immediately, and a locked preset ignores save payloads.
+- `node test/unit.mjs`: 68 checks pass — managed-block round trip, empty-root insertion, idempotence, platform expression parsing, `!!js` tags, shipped-preset discovery, duplicate-declaration conflicts, delete-mode selection, the override/tombstone/lock model, multiline block scalars, preset-only package merging, cleanup pure functions (only `missing` / `not-a-plugin` mark a module invalid, recursive pruning, removed-group counting, originally empty groups kept, input not mutated, candidate selection), and the comparison contract (group-state inheritance, row-id alignment, state/config/path classification, field-level config flattening, duplicate ids, key-order-independent configs).
+- `ci.yml`: install, ESLint + syntax checks, 68 unit checks, and `npm pack --dry-run` on push/PR.
+- `pwsh test/ui-smoke.ps1`: isolated UI smoke (temporary `DSH_HOME` + profile) asserting the 1366px layout, compare previews/diffbar, and the Simple-page ID empty-state/validation/save path; it now also covers old-preset cleanup end to end (seeds two legacy presets with stale references, top-bar entry and no overflow at 1366px, pruning only the selected preset's stale rows, two-step delete confirmation, candidates cleared, entry gone, panel closable, no page errors). The scroll assertion uses the actual `scrolled.top` instead of hard-coded 900. Add `-Screenshots` for the visual review.
+- HTTP smoke: `/state`, `/preset-source`, `/save`, `/presets/delete` (delete / revert / disable), `/presets/enable` and `/presets/lock`; a conflicting id is refused on save, deletion removes the preset from the registry immediately, and a locked preset ignores save payloads. The cleanup endpoint `POST /plugins/preset-studio/presets/cleanup` is exercised by the UI smoke's prune/delete flow.
 
 ## Release
 
 Day-to-day releases run in GitHub Actions; do not publish by hand:
 
-- `ci.yml`: install, ESLint + syntax checks, 55 unit checks, and `npm pack --dry-run` on push/PR.
+- `ci.yml`: install, ESLint + syntax checks, 68 unit checks, and `npm pack --dry-run` on push/PR.
 - `publish.yml`: a `v*` tag publishes through GitHub OIDC (Trusted Publishing) and opens a GitHub Release with the tgz; the tag must equal `bundle/package.json`'s version or the run fails first.
 - Release flow: change code → `npm version patch|minor|major` inside `bundle/` → `git push --follow-tags`.
 - Only the very first publish of a new package is allowed to run `npm publish` manually.
@@ -90,4 +92,4 @@ Day-to-day releases run in GitHub Actions; do not publish by hand:
 
 Requires the DSH desktop app with a profile. Prepare the bundle directory, then install it with `plugin_manager` `install_bundle` against this package directory (`bundle/`).
 
-Commands run inside `bundle/`: `npm install`, `npm run check` (ESLint + syntax), `npm test` (20 unit checks). The UI smoke runs from the repository root: `pwsh test/ui-smoke.ps1` (needs `dsh`, `pnpm`, `ego-browser`, and a full-access shell). See [SPEC.md](SPEC.md) for the contract, [GLOSSARY.md](GLOSSARY.md) for the domain vocabulary, and [test/ui-smoke.md](test/ui-smoke.md) for the isolated UI smoke procedure.
+Commands run inside `bundle/`: `npm install`, `npm run check` (ESLint + syntax), `npm test` (68 unit checks). The UI smoke runs from the repository root: `pwsh test/ui-smoke.ps1` (needs `dsh`, `pnpm`, `ego-browser`, and a full-access shell). See [SPEC.md](SPEC.md) for the contract, [GLOSSARY.md](GLOSSARY.md) for the domain vocabulary, and [test/ui-smoke.md](test/ui-smoke.md) for the isolated UI smoke procedure.

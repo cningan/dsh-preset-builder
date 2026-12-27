@@ -35,6 +35,28 @@ async function wait(ms) {
   await page.waitForTimeout(ms)
 }
 
+/**
+ * Poll a page read until it satisfies `ready`. Returns the last value read
+ * either way, so failing assertions can carry useful diagnostics.
+ */
+async function waitForValue(read, ready = (value) => Boolean(value), attempts = 40, interval = 250) {
+  let value = null
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    value = await read()
+    if (ready(value)) return value
+    await wait(interval)
+  }
+  return value
+}
+
+async function studioState() {
+  return page.evaluate(async () => {
+    const response = await fetch('/plugins/preset-studio/state', { headers: { accept: 'application/json' } })
+    const body = await response.json().catch(() => null)
+    return { ok: response.ok && body?.ok === true, status: response.status, body }
+  })
+}
+
 async function capture(name) {
   if (!outDir) return
   try {
@@ -504,7 +526,7 @@ try {
     await clickSidebarEntry()
     await wait(800)
     const frames = await page.evaluate(() => window.__psFrames ?? [])
-    const reachable = frames.filter(([, max]) => max >= PAGE_SCROLL)
+    const reachable = frames.filter(([, max]) => max >= scrolled.top)
     expect('the remembered offset is in place on the first painted frame',
       reachable.length > 5 && reachable.every(([top]) => top > 0), { frames: frames.length, reachable: reachable.length, atZero: reachable.filter(([top]) => top === 0).length })
     const restoredScroll = await page.evaluate(() => {
@@ -534,7 +556,7 @@ try {
       node.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 1 }))
       node.scrollTop = top
       return Math.round(node.scrollTop)
-    }, PAGE_SCROLL)
+    }, scrolled.top)
     await wait(700)
     await page.evaluate(() => {
       const node = document.querySelector('[data-ps-scroll="page"]')
@@ -543,7 +565,7 @@ try {
     await wait(400)
     const storedAfterReset = await page.evaluate(() => JSON.parse(localStorage.getItem('dsh.preset-studio.view.v1') ?? 'null')?.scroll ?? null)
     expect('a re-render reset does not overwrite the remembered offset',
-      restoredAgain === PAGE_SCROLL && storedAfterReset?.page === PAGE_SCROLL, { restoredAgain, storedAfterReset })
+      restoredAgain === scrolled.top && storedAfterReset?.page === scrolled.top, { restoredAgain, storedAfterReset, target: scrolled.top })
   }
 
   // 序号：新预设接在已有预设之后，而不是又从 1 开始。
@@ -758,11 +780,355 @@ try {
   checks.push({ name: 'page errors after reload', ok: jsErrorsAfterReload.length === 0, detail: jsErrorsAfterReload })
   if (jsErrorsAfterReload.length > 0) throw new Error('page errors after reload')
 
+  // ---- 清理旧预设：种入两个带失效引用的旧预设，再通过面板清理与删除 ----
+  const seeded = await page.evaluate(async () => {
+    const stateResponse = await fetch('/plugins/preset-studio/state', { headers: { accept: 'application/json' } })
+    const state = await stateResponse.json().catch(() => null)
+    if (!stateResponse.ok || state === null || state.ok === false) {
+      return { ok: false, stage: 'state', status: stateResponse.status, body: state }
+    }
+    const managed = (state.presets ?? []).filter((preset) => preset.managed === true)
+    const payloadOf = (preset) => ({
+      id: preset.id,
+      name: preset.name ?? '',
+      description: preset.description ?? '',
+      order: typeof preset.order === 'number' ? preset.order : undefined,
+      plugins: Array.isArray(preset.plugins) ? preset.plugins : [],
+      ...(preset.kind !== 'created' && typeof preset.rowId === 'string' && preset.rowId.length > 0
+        ? { overrideRowId: preset.rowId }
+        : {}),
+    })
+    const legacyPrune = {
+      id: 'legacy-cleanup',
+      name: '旧预设清理测试',
+      order: 90,
+      plugins: [
+        { id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: 'legacy' } },
+        { id: 'tool-legacy', name: '@deepseek-ai/dsh-legacy-removed', disabled: true },
+      ],
+    }
+    const legacyDelete = {
+      id: 'legacy-delete',
+      name: '旧预设删除测试',
+      order: 91,
+      plugins: [
+        { id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: 'legacy-delete' } },
+        { id: 'tool-legacy-2', name: '@deepseek-ai/dsh-legacy-removed-2', disabled: true },
+      ],
+    }
+    const response = await fetch('/plugins/preset-studio/save', {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        revision: state.revision ?? '',
+        presets: [...managed.map(payloadOf), legacyPrune, legacyDelete],
+      }),
+    })
+    const body = await response.json().catch(() => null)
+    return {
+      ok: response.ok && body?.ok === true,
+      stage: 'save',
+      status: response.status,
+      problems: Array.isArray(body?.problems) ? body.problems : [],
+      body,
+    }
+  })
+  if (!seeded.ok) {
+    console.error('legacy cleanup seed failed:', JSON.stringify(seeded.problems.length > 0 ? seeded.problems : seeded.body ?? seeded))
+  }
+  expect('legacy presets are seeded for cleanup', seeded.ok, seeded)
+  await wait(1200)
+
+  // 保存会触发 profile reconcile；若页面重载，补装一次错误采集探针。
+  await page.evaluate(() => {
+    if (Array.isArray(window.__uiSmokeErrors)) return
+    window.__uiSmokeErrors = []
+    addEventListener('error', (event) => window.__uiSmokeErrors.push(String(event.message || event.error || 'error')))
+    addEventListener('unhandledrejection', (event) => window.__uiSmokeErrors.push('unhandledrejection: ' + String(event.reason)))
+    const originalError = console.error.bind(console)
+    console.error = (...args) => {
+      window.__uiSmokeErrors.push('console.error: ' + args
+        .map((argument) => String(argument && argument.stack ? argument.stack : argument))
+        .join(' ')
+        .slice(0, 400))
+      originalError(...args)
+    }
+  })
+
+  let refreshed = false
+  for (let attempt = 0; attempt < 16 && !refreshed; attempt += 1) {
+    if (!(await page.evaluate(() => Boolean(document.querySelector('.ps-root'))))) {
+      await wait(500)
+      await openWorkshop()
+    }
+    refreshed = await page.evaluate(() => {
+      const button = document.querySelector('button[aria-label="刷新"]')
+      if (!button) return false
+      button.click()
+      return true
+    })
+    if (!refreshed) await wait(300)
+  }
+  expect('the workshop refreshes after seeding legacy presets', refreshed)
+
+  const cleanupButtonVisible = await waitForValue(
+    () => page.evaluate(() => Boolean(document.querySelector('button[aria-label="清理旧预设"]'))),
+  )
+  expect('the cleanup entry appears for legacy presets', cleanupButtonVisible === true, cleanupButtonVisible)
+  const cleanupTopbar = await page.evaluate(() => ({
+    width: innerWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+    cleanupVisible: Boolean(document.querySelector('button[aria-label="清理旧预设"]')),
+  }))
+  expect('the cleanup entry does not overflow the top bar at 1366px',
+    cleanupTopbar.cleanupVisible === true && cleanupTopbar.scrollWidth <= cleanupTopbar.width, cleanupTopbar)
+
+  const cleanupOpened = await page.evaluate(() => {
+    const button = document.querySelector('button[aria-label="清理旧预设"]')
+    if (!button) return false
+    button.click()
+    return true
+  })
+  expect('the cleanup panel opens', cleanupOpened)
+  await wait(400)
+  const cleanupPanel = await page.evaluate(() => {
+    const panel = document.querySelector('.ps-cleanup')
+    if (!panel) return null
+    return {
+      text: panel.innerText,
+      items: [...panel.querySelectorAll('.ps-cleanup-item')].map((item) => {
+        const checkbox = item.querySelector('input[type="checkbox"]')
+        return {
+          id: item.getAttribute('data-preset-id'),
+          text: item.innerText,
+          checked: checkbox?.checked === true,
+          disabled: checkbox?.disabled === true,
+        }
+      }),
+      dirtyWarning: document.querySelector('.ps-cleanup-dirty')?.innerText ?? null,
+      result: document.querySelector('.ps-cleanup-result')?.innerText ?? null,
+    }
+  })
+  expect('the cleanup panel lists both legacy presets',
+    cleanupPanel !== null
+      && cleanupPanel.text.includes('旧预设清理测试')
+      && cleanupPanel.text.includes('旧预设删除测试'), cleanupPanel)
+  expect('the cleanup panel names the stale modules',
+    cleanupPanel !== null
+      && /dsh-legacy-removed-2/.test(cleanupPanel.text)
+      && /dsh-legacy-removed(?!-2)/.test(cleanupPanel.text), cleanupPanel?.text?.slice(0, 600))
+  expect('unlocked cleanup candidates start selected',
+    cleanupPanel !== null
+      && cleanupPanel.items.some((item) => item.id === 'legacy-cleanup' && item.checked === true && item.disabled === false)
+      && cleanupPanel.items.some((item) => item.id === 'legacy-delete' && item.checked === true && item.disabled === false),
+    cleanupPanel?.items)
+
+  const selectCleanup = async (wanted) => {
+    await page.evaluate((ids) => {
+      for (const item of document.querySelectorAll('.ps-cleanup-item')) {
+        const id = item.getAttribute('data-preset-id')
+        const checkbox = item.querySelector('input[type="checkbox"]')
+        if (!id || !checkbox || checkbox.disabled) continue
+        const want = ids.includes(id)
+        if (checkbox.checked !== want) checkbox.click()
+      }
+    }, wanted)
+    await wait(300)
+  }
+
+  await selectCleanup(['legacy-cleanup'])
+  const pruneReady = await waitForValue(() => page.evaluate(() => {
+    const prune = document.querySelector('.ps-cleanup-prune')
+    const del = document.querySelector('.ps-cleanup-delete')
+    const keep = document.querySelector('.ps-cleanup-item[data-preset-id="legacy-cleanup"] input[type="checkbox"]')
+    const drop = document.querySelector('.ps-cleanup-item[data-preset-id="legacy-delete"] input[type="checkbox"]')
+    return Boolean(prune && del && !prune.disabled && !del.disabled
+      && keep?.checked === true && drop?.checked === false)
+  }))
+  expect('selecting one candidate enables the prune action', pruneReady === true)
+
+  const pruneClicked = await page.evaluate(() => {
+    const button = document.querySelector('.ps-cleanup-prune')
+    if (!button || button.disabled) return false
+    button.click()
+    return true
+  })
+  expect('the prune action runs', pruneClicked)
+
+  const afterPrune = await waitForValue(async () => {
+    const state = await studioState()
+    const presets = state.body?.presets ?? []
+    const kept = presets.find((preset) => preset.id === 'legacy-cleanup')
+    const other = presets.find((preset) => preset.id === 'legacy-delete')
+    const leafModules = (plugins) => {
+      const modules = []
+      const walk = (list) => {
+        for (const row of Array.isArray(list) ? list : []) {
+          if (row === null || typeof row !== 'object') continue
+          if (row.group === true && Array.isArray(row.config)) walk(row.config)
+          else if (typeof row.name === 'string') modules.push(row.name)
+        }
+      }
+      walk(plugins)
+      return modules
+    }
+    const keptModules = kept ? leafModules(kept.plugins) : []
+    const otherModules = other ? leafModules(other.plugins) : []
+    const candidateIds = (state.body?.cleanup?.candidates ?? []).map((candidate) => candidate.id)
+    const ok = kept !== undefined
+      && !keptModules.includes('@deepseek-ai/dsh-legacy-removed')
+      && keptModules.includes('@deepseek-ai/dsh-persona')
+      && other !== undefined
+      && otherModules.includes('@deepseek-ai/dsh-legacy-removed-2')
+      && candidateIds.includes('legacy-delete')
+      && !candidateIds.includes('legacy-cleanup')
+    return { ok, keptModules, otherModules, candidateIds, healthErrors: state.body?.health?.errors ?? null }
+  }, (value) => value?.ok === true)
+  expect('pruning removes only the selected preset stale rows', afterPrune?.ok === true, afterPrune)
+
+  const pruneResult = await waitForValue(
+    () => page.evaluate(() => document.querySelector('.ps-cleanup-result')?.innerText?.trim() ?? ''),
+    (text) => typeof text === 'string' && text.includes('已清理'),
+  )
+  expect('prune reports how many presets and rows were cleaned',
+    typeof pruneResult === 'string' && pruneResult.includes('已清理') && pruneResult.includes('1'), pruneResult)
+
+  const panelAfterPrune = await waitForValue(
+    () => page.evaluate(() => {
+      const panel = document.querySelector('.ps-cleanup')
+      if (!panel) return { open: false }
+      return {
+        open: true,
+        ids: [...panel.querySelectorAll('.ps-cleanup-item')].map((item) => item.getAttribute('data-preset-id')),
+      }
+    }),
+    (value) => value?.open === false
+      || (Array.isArray(value?.ids) && !value.ids.includes('legacy-cleanup') && value.ids.includes('legacy-delete')),
+  )
+  expect('the cleaned preset leaves the cleanup candidate list',
+    panelAfterPrune?.open === false
+      || (!panelAfterPrune?.ids?.includes('legacy-cleanup') && panelAfterPrune?.ids?.includes('legacy-delete')),
+    panelAfterPrune)
+
+  if (panelAfterPrune?.open === false) {
+    const reopened = await page.evaluate(() => {
+      const button = document.querySelector('button[aria-label="清理旧预设"]')
+      if (!button) return false
+      button.click()
+      return true
+    })
+    expect('the cleanup panel can be reopened after pruning', reopened)
+    await wait(350)
+  }
+
+  await selectCleanup(['legacy-delete'])
+  const deleteReady = await waitForValue(() => page.evaluate(() => {
+    const button = document.querySelector('.ps-cleanup-delete')
+    const checked = [...document.querySelectorAll('.ps-cleanup-item')]
+      .filter((item) => item.querySelector('input[type="checkbox"]')?.checked === true)
+      .map((item) => item.getAttribute('data-preset-id'))
+    return Boolean(button && !button.disabled && checked.length === 1 && checked[0] === 'legacy-delete')
+  }))
+  expect('selecting only the delete candidate enables the delete action', deleteReady === true)
+
+  const deleteLabelBefore = await page.evaluate(() => document.querySelector('.ps-cleanup-delete')?.innerText?.trim() ?? null)
+  const deleteFirstClick = await page.evaluate(() => {
+    const button = document.querySelector('.ps-cleanup-delete')
+    if (!button || button.disabled) return false
+    button.click()
+    return true
+  })
+  expect('the first delete click asks for confirmation', deleteFirstClick)
+  const confirmState = await waitForValue(() => page.evaluate(() => {
+    const button = document.querySelector('.ps-cleanup-delete')
+    return button === null ? null : {
+      text: button.innerText.trim(),
+      disabled: button.disabled,
+      confirm: button.getAttribute('data-confirm'),
+    }
+  }), (value) => value !== null && value.confirm === 'true')
+  expect('the delete action switches to a confirmation label without deleting yet',
+    confirmState !== null && confirmState.confirm === 'true' && confirmState.disabled === false
+      && confirmState.text !== deleteLabelBefore, { deleteLabelBefore, confirmState })
+  const stillThereAfterFirstClick = (await studioState()).body?.presets?.some((preset) => preset.id === 'legacy-delete') === true
+  expect('the first delete click does not delete the preset yet', stillThereAfterFirstClick)
+
+  const deleteSecondClick = await page.evaluate(() => {
+    const button = document.querySelector('.ps-cleanup-delete')
+    if (!button || button.disabled || button.getAttribute('data-confirm') !== 'true') return false
+    button.click()
+    return true
+  })
+  expect('the confirmation click executes the delete', deleteSecondClick)
+
+  const afterDelete = await waitForValue(async () => {
+    const state = await studioState()
+    const presets = state.body?.presets ?? []
+    const deleted = presets.find((preset) => preset.id === 'legacy-delete')
+    const kept = presets.find((preset) => preset.id === 'legacy-cleanup')
+    const leafModules = (plugins) => {
+      const modules = []
+      const walk = (list) => {
+        for (const row of Array.isArray(list) ? list : []) {
+          if (row === null || typeof row !== 'object') continue
+          if (row.group === true && Array.isArray(row.config)) walk(row.config)
+          else if (typeof row.name === 'string') modules.push(row.name)
+        }
+      }
+      walk(plugins)
+      return modules
+    }
+    const keptModules = kept ? leafModules(kept.plugins) : []
+    const candidateIds = (state.body?.cleanup?.candidates ?? []).map((candidate) => candidate.id)
+    const healthErrors = state.body?.health?.errors ?? null
+    const healthIssues = (state.body?.health?.entries ?? []).filter((entry) => Array.isArray(entry.issues) && entry.issues.length > 0)
+    const ok = deleted === undefined
+      && kept !== undefined
+      && keptModules.includes('@deepseek-ai/dsh-persona')
+      && !keptModules.includes('@deepseek-ai/dsh-legacy-removed')
+      && candidateIds.length === 0
+      && healthErrors === 0
+    return { ok, removed: deleted === undefined, stillPresent: deleted !== undefined, keptModules, candidateIds, healthErrors, healthIssues }
+  }, (value) => value?.ok === true)
+  expect('deleting removes the created legacy preset and leaves the cleaned one healthy',
+    afterDelete?.ok === true, afterDelete)
+
+  const deleteResult = await waitForValue(
+    () => page.evaluate(() => document.querySelector('.ps-cleanup-result')?.innerText?.trim() ?? ''),
+    (text) => typeof text === 'string' && text.includes('已处理'),
+  )
+  expect('delete reports how many presets were processed',
+    typeof deleteResult === 'string' && deleteResult.includes('已处理') && deleteResult.includes('1'), deleteResult)
+
+  const cleanupButtonGone = await waitForValue(
+    () => page.evaluate(() => document.querySelector('button[aria-label="清理旧预设"]') === null),
+  )
+  expect('the cleanup entry disappears when no candidates remain', cleanupButtonGone === true)
+
+  const cleanupClosed = await page.evaluate(() => {
+    const panel = document.querySelector('.ps-cleanup')
+    if (!panel) return true
+    const button = panel.querySelector('.ps-cleanup-close')
+    if (!button) return false
+    button.click()
+    return true
+  })
+  expect('the cleanup panel can be closed', cleanupClosed)
+  await wait(300)
+  expect('closing removes the cleanup panel', await page.evaluate(() => !document.querySelector('.ps-cleanup')))
+
+  const jsErrorsAfterCleanup = await page.evaluate(() => window.__uiSmokeErrors || [])
+  checks.push({ name: 'page errors after cleanup', ok: jsErrorsAfterCleanup.length === 0, detail: jsErrorsAfterCleanup })
+  if (jsErrorsAfterCleanup.length > 0) throw new Error('page errors after cleanup')
+
   console.log(JSON.stringify({
     ok: true,
     checks,
     warnings,
-    metrics: { wide, collapsed, expanded, initial, cleared, invalid, saved, compareBefore, afterReturn, compareAfter, afterReload, pairAfterReload, selectedAfterReload },
+    metrics: {
+      wide, collapsed, expanded, initial, cleared, invalid, saved, compareBefore, afterReturn, compareAfter, afterReload, pairAfterReload, selectedAfterReload,
+      cleanup: { afterPrune, afterDelete, pruneResult, deleteResult },
+    },
   }, null, 2))
 } catch (error) {
   console.error('UI_SMOKE_FAIL:', error && error.stack ? error.stack : String(error))

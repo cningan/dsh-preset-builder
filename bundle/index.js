@@ -31,6 +31,7 @@ import {
 } from './lib/patch.mjs'
 import { deleteModeOf, duplicateDeclaration, readBuiltInPreset, readRegistryDocument, shippedPresetIds } from './lib/presets.mjs'
 import { healthSummary, leafRows, presetDrift } from './lib/health.mjs'
+import { cleanupCandidates, invalidModulesFromIssues, pruneInvalidRows } from './lib/cleanup.mjs'
 import { modulePackageOf } from './lib/diff.mjs'
 import { emitListItem, parseYaml } from './lib/yaml.mjs'
 
@@ -122,6 +123,11 @@ async function dispatch(ctx, config, server, req, res) {
     if (req.method === 'POST' && route === '/presets/repair-block') {
       if (!sameOrigin(server, req)) return sendJson(res, { ok: false, error: 'cross-origin request rejected' }, 403)
       return sendJson(res, await repairBlock(ctx, await readJsonBody(req)))
+    }
+    if (req.method === 'POST' && route === '/presets/cleanup') {
+      if (!sameOrigin(server, req)) return sendJson(res, { ok: false, error: 'cross-origin request rejected' }, 403)
+      const body = await readJsonBody(req)
+      return sendJson(res, await cleanupPresets(ctx, config, body))
     }
     if (req.method === 'POST' && route === '/save') {
       if (!sameOrigin(server, req)) return sendJson(res, { ok: false, error: 'cross-origin request rejected' }, 403)
@@ -856,6 +862,7 @@ async function buildState(ctx, config) {
     rowCount: inventory.rows,
     inactiveRows,
     health,
+    cleanup: { candidates: cleanupCandidates(presets, health.entries) },
   }
 }
 
@@ -1173,6 +1180,111 @@ async function deletePreset(ctx, body) {
   }
   model.locks = model.locks.filter((lockId) => lockId !== id)
   return applyAndReconcile(ctx, path, previous, buildBlock(model))
+}
+
+/**
+ * Explicit cleanup of presets that reference modules this installation lost.
+ *
+ * `prune` drops rows whose modules are provably missing or no longer plugins;
+ * `delete` removes the preset itself (delete / revert an override / disable a
+ * declaration another layer makes), mirroring deletePreset's three modes.
+ * Locked presets are always skipped. Nothing is ever migrated or regenerated.
+ */
+async function cleanupPresets(ctx, config, body) {
+  const mode = body?.mode
+  if (mode !== 'prune' && mode !== 'delete') {
+    return { ok: false, error: 'mode must be "prune" or "delete"' }
+  }
+  const ids = Array.isArray(body?.ids)
+    ? [...new Set(body.ids.filter((id) => typeof id === 'string' && id.length > 0))]
+    : []
+  if (ids.length === 0) return { ok: false, error: 'ids must be a non-empty array of preset ids' }
+  const path = patchPathOf(ctx)
+  const previous = await readPatch(path)
+  const previousBlock = extractBlock(previous) ?? ''
+  const conflict = conflictOf(body, previousBlock)
+  if (conflict !== null) return conflict
+  const model = parseBlock(previousBlock)
+  model.tombstones = liveTombstones(ctx, model)
+  const built = await buildState(ctx, config)
+  const presetById = new Map(built.presets.map((preset) => [preset.id, preset]))
+  const healthById = new Map()
+  for (const entry of built.health.entries) {
+    if (!healthById.has(entry.id)) healthById.set(entry.id, entry)
+  }
+  const changed = []
+  const skipped = []
+  if (mode === 'prune') {
+    const candidateById = new Map(built.cleanup.candidates.map((candidate) => [candidate.id, candidate]))
+    const probeList = []
+    for (const id of ids) {
+      const preset = presetById.get(id)
+      if (preset === undefined) { skipped.push({ id, reason: 'missing' }); continue }
+      if (preset.locked === true) { skipped.push({ id, reason: 'locked' }); continue }
+      if (preset.editable === false) { skipped.push({ id, reason: 'not-editable' }); continue }
+      const candidate = candidateById.get(id)
+      if (candidate === undefined) { skipped.push({ id, reason: 'already-clean' }); continue }
+      const invalid = invalidModulesFromIssues(healthById.get(id)?.issues)
+      const plan = pruneInvalidRows(preset.plugins, invalid)
+      const own = model.presets.find((entry) => entry.id === id)
+      let writtenPlugins = plan.plugins
+      if (own !== undefined) {
+        own.plugins = plan.plugins
+      } else {
+        const meta = {}
+        if (typeof preset.name === 'string' && preset.name.length > 0) meta.name = preset.name
+        if (typeof preset.description === 'string' && preset.description.length > 0) meta.description = preset.description
+        if (typeof preset.order === 'number' && Number.isFinite(preset.order)) meta.order = preset.order
+        const entry = { id, ...meta, plugins: plan.plugins, overrideRowId: preset.rowId }
+        if (shippedPresetIds(shippedPresetDir(ctx)).includes(id)) {
+          writtenPlugins = (await materializeShippedExpressions(ctx, entry)).plugins
+        }
+        model.presets.push({ id, ...meta, plugins: writtenPlugins, adopted: true, rowId: preset.rowId })
+      }
+      changed.push({ id, action: 'prune', rows: plan.removedRows, groups: plan.removedGroups })
+      probeList.push({ id, plugins: writtenPlugins })
+    }
+    if (probeList.length > 0) {
+      const problems = await probePresets(ctx, probeList)
+      if (problems.length > 0) return { ok: false, error: 'preset composition cannot activate', problems }
+    }
+  } else {
+    const shipped = new Set(shippedPresetIds(shippedPresetDir(ctx)))
+    for (const id of ids) {
+      const preset = presetById.get(id)
+      if (preset === undefined) { skipped.push({ id, reason: 'missing' }); continue }
+      if (preset.locked === true) { skipped.push({ id, reason: 'locked' }); continue }
+      const own = model.presets.find((entry) => entry.id === id)
+      if (own !== undefined) {
+        const action = own.adopted === true ? 'revert' : 'delete'
+        model.presets = model.presets.filter((entry) => entry.id !== id)
+        model.locks = model.locks.filter((lockId) => lockId !== id)
+        changed.push({ id, action, rows: [], groups: 0 })
+        continue
+      }
+      const shippedPreset = shipped.has(id)
+      const hasRowId = typeof preset.rowId === 'string' && preset.rowId.length > 0
+      if (preset.editable === false || (!hasRowId && !shippedPreset)) {
+        skipped.push({ id, reason: 'not-editable' })
+        continue
+      }
+      const rowId = hasRowId ? preset.rowId : (shippedPreset ? `preset-${id}` : `${ROW_PREFIX}${id}`)
+      if (!model.tombstones.includes(rowId)) model.tombstones.push(rowId)
+      changed.push({ id, action: 'disable', rows: [], groups: 0 })
+    }
+  }
+  if (changed.length === 0) {
+    return {
+      ok: true,
+      mode,
+      changed: [],
+      skipped,
+      revision: blockRevision(previousBlock),
+      applied: false,
+      appliedNow: false,
+    }
+  }
+  return { ...(await applyAndReconcile(ctx, path, previous, buildBlock(model))), mode, changed, skipped }
 }
 
 /** Turn a tombstoned declaration back on. */

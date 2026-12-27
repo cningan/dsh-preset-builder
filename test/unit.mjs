@@ -14,6 +14,7 @@ import { addInactiveBundlePackages, addPresetOnlyPackages, pickText, textMap } f
 import { conflictUsage, inactiveUsage, isCollectableRow } from '../bundle/lib/rules.mjs'
 import { canonicalConfig, configFieldDiff, configFields, diffPresetRows, flattenPresetRows, groupDiffByPackage, modulePackageOf } from '../bundle/lib/diff.mjs'
 import { healthSummary, leafRows, presetDrift } from '../bundle/lib/health.mjs'
+import { cleanupCandidates, invalidModulesFromIssues, pruneInvalidRows } from '../bundle/lib/cleanup.mjs'
 import { evaluateExpression, resolvePluginConfig, resolveValue } from '../bundle/lib/expressions.mjs'
 import { CORRECT_WINDOW, INPUT_WINDOW, rememberOffset, rememberScroll, shouldApply, shouldRemember } from '../bundle/lib/scroll-memory.mjs'
 import { deleteModeOf, duplicateDeclaration, mergeCustomRows, readShippedPreset, shippedPresetIds } from '../bundle/lib/presets.mjs'
@@ -1003,6 +1004,183 @@ test('diff rows group by package, biggest change first', () => {
   assert.equal(groups[0].onlyLeft, 1)
   assert.equal(groups[0].config, 1)
   assert.equal(groups[0].items.length, 2)
+})
+
+test('cleanup removes top-level rows with missing modules and records them', () => {
+  const plugins = [
+    { id: 'tool-wf', name: '@deepseek-ai/dsh-tool-workflow' },
+    { id: 'tool-web', name: '@deepseek-ai/dsh-tool-web' },
+    { name: '@deepseek-ai/dsh-workflow-ptc' },
+  ]
+  const plan = pruneInvalidRows(plugins, new Set(['@deepseek-ai/dsh-tool-workflow', '@deepseek-ai/dsh-workflow-ptc']))
+  assert.deepEqual(plan.removedRows, [
+    { id: 'tool-wf', module: '@deepseek-ai/dsh-tool-workflow' },
+    { id: '', module: '@deepseek-ai/dsh-workflow-ptc' },
+  ])
+  assert.equal(plan.removedGroups, 0)
+  assert.deepEqual(plan.plugins, [{ id: 'tool-web', name: '@deepseek-ai/dsh-tool-web' }])
+})
+
+test('cleanup removes groups that become empty and counts nested removals', () => {
+  const plugins = [
+    {
+      id: 'old-group',
+      name: 'cordis:group',
+      group: true,
+      config: [
+        { id: 'a', name: '@deepseek-ai/dsh-old-a' },
+        { id: 'nested', name: 'cordis:group', group: true, config: [{ id: 'b', name: '@deepseek-ai/dsh-old-b' }] },
+      ],
+    },
+    { id: 'keep', name: '@deepseek-ai/dsh-tool-web' },
+  ]
+  const plan = pruneInvalidRows(plugins, new Set(['@deepseek-ai/dsh-old-a', '@deepseek-ai/dsh-old-b']))
+  assert.deepEqual(plan.plugins, [{ id: 'keep', name: '@deepseek-ai/dsh-tool-web' }])
+  assert.deepEqual(plan.removedRows, [
+    { id: 'a', module: '@deepseek-ai/dsh-old-a' },
+    { id: 'b', module: '@deepseek-ai/dsh-old-b' },
+  ])
+  assert.equal(plan.removedGroups, 2)
+})
+
+test('cleanup keeps a group that still has valid rows and preserves its properties', () => {
+  const group = {
+    id: 'g',
+    name: 'cordis:group',
+    group: true,
+    isolate: { planMode: true },
+    config: [
+      { id: 'old', name: 'old-module' },
+      { id: 'ok', name: 'good-module', disabled: true },
+    ],
+  }
+  const plan = pruneInvalidRows([group], new Set(['old-module']))
+  assert.equal(plan.removedGroups, 0)
+  assert.equal(plan.plugins.length, 1)
+  assert.equal(plan.plugins[0].id, 'g')
+  assert.deepEqual(plan.plugins[0].isolate, { planMode: true })
+  assert.deepEqual(plan.plugins[0].config, [{ id: 'ok', name: 'good-module', disabled: true }])
+  assert.equal(group.config.length, 2, 'the input group is not mutated')
+})
+
+test('cleanup leaves originally empty groups and malformed or non-group rows alone', () => {
+  const plugins = [
+    { id: 'empty', name: 'cordis:group', group: true, config: [] },
+    { id: 'keep-group', name: 'cordis:group', group: true, config: [{ id: 'only', name: 'ok-module' }] },
+    null,
+    'text',
+    ['array'],
+    { id: 'timer', name: 'cordis:timer', config: { interval: 1000 } },
+    { id: 'conditional', name: 'conditional-module', disabled: { __js: 'process.platform === "win32"' } },
+    { id: 'disabled-legacy', name: 'removed-module', disabled: true },
+  ]
+  const plan = pruneInvalidRows(plugins, new Set(['removed-module']))
+  assert.deepEqual(plan.removedRows, [{ id: 'disabled-legacy', module: 'removed-module' }])
+  assert.equal(plan.removedGroups, 0)
+  assert.equal(plan.plugins.length, 7)
+  assert.equal(plan.plugins[0], plugins[0])
+  assert.equal(plan.plugins[1], plugins[1])
+  assert.equal(plan.plugins[2], null)
+  assert.equal(plan.plugins[4], plugins[4])
+  assert.equal(plan.plugins[5], plugins[5])
+  assert.deepEqual(pruneInvalidRows(null, new Set(['removed-module'])), {
+    plugins: null,
+    removedRows: [],
+    removedGroups: 0,
+  })
+})
+
+test('only missing and not-a-plugin issues mark modules invalid', () => {
+  const invalid = invalidModulesFromIssues([
+    { severity: 'error', code: 'missing', module: 'gone-module', rowId: 'a' },
+    { severity: 'error', code: 'not-a-plugin', module: 'cli-only', rowId: 'b' },
+    { severity: 'error', code: 'unreadable', module: 'read-failed' },
+    { severity: 'warn', code: 'builtin-removed', ids: ['x'] },
+    { severity: 'error', code: 'conflict', ids: ['y'] },
+    { severity: 'error', code: 'missing' },
+    null,
+  ])
+  assert.deepEqual([...invalid].sort(), ['cli-only', 'gone-module'])
+  assert.equal(invalidModulesFromIssues(undefined).size, 0)
+  assert.equal(invalidModulesFromIssues([{ code: 'unreadable', module: 'read-failed' }]).has('read-failed'), false)
+})
+
+test('cleanup candidates skip ineligible presets and keep the locked one listed', () => {
+  const presets = [
+    {
+      id: 'locked-one', name: 'Locked', kind: 'created', managed: true, overridden: false, locked: true, editable: true,
+      plugins: [{ id: 'legacy', name: 'removed-module' }, { id: 'keep', name: 'ok-module' }],
+    },
+    {
+      id: 'view-only', name: 'View only', kind: 'builtin', managed: false, overridden: false, locked: false, editable: false,
+      plugins: [{ id: 'legacy', name: 'removed-module' }],
+    },
+    { id: 'no-plugins', kind: 'created', managed: false, overridden: false, locked: false, editable: true },
+    {
+      id: 'still-clean', kind: 'created', managed: true, overridden: false, locked: false, editable: true,
+      plugins: [{ id: 'keep', name: 'ok-module' }],
+    },
+    {
+      id: 'emptied', name: 'Emptied', kind: 'plugin', managed: false, overridden: true, locked: false, editable: true,
+      plugins: [{ id: 'legacy', name: 'removed-module' }],
+    },
+  ]
+  const health = [
+    { id: 'locked-one', issues: [{ severity: 'error', code: 'missing', module: 'removed-module', rowId: 'legacy' }] },
+    { id: 'view-only', issues: [{ severity: 'error', code: 'missing', module: 'removed-module', rowId: 'legacy' }] },
+    { id: 'still-clean', issues: [{ severity: 'error', code: 'unreadable', module: 'ok-module' }] },
+    { id: 'emptied', issues: [{ severity: 'error', code: 'not-a-plugin', module: 'removed-module', rowId: 'legacy' }] },
+  ]
+  const candidates = cleanupCandidates(presets, health)
+  assert.deepEqual(candidates.map((candidate) => candidate.id), ['locked-one', 'emptied'])
+  assert.deepEqual(candidates[0], {
+    id: 'locked-one',
+    name: 'Locked',
+    kind: 'created',
+    managed: true,
+    overridden: false,
+    locked: true,
+    editable: true,
+    rows: [{ id: 'legacy', module: 'removed-module' }],
+    groups: 0,
+    remaining: 1,
+    emptyAfter: false,
+  })
+  assert.equal(candidates[1].overridden, true)
+  assert.equal(candidates[1].locked, false)
+  assert.equal(candidates[1].remaining, 0)
+  assert.equal(candidates[1].emptyAfter, true)
+})
+
+test('cleanup candidates count removed nested groups and remaining leaves', () => {
+  const presets = [{
+    id: 'mixed', name: 'Mixed', kind: 'builtin', managed: false, overridden: false, locked: false, editable: true,
+    plugins: [
+      { id: 'g', name: 'cordis:group', group: true, config: [{ id: 'gone', name: 'dead-module' }] },
+      { id: 'keep', name: 'alive-module' },
+    ],
+  }]
+  const health = [{ id: 'mixed', issues: [{ severity: 'error', code: 'missing', module: 'dead-module', rowId: 'gone' }] }]
+  const [candidate] = cleanupCandidates(presets, health)
+  assert.deepEqual(candidate.rows, [{ id: 'gone', module: 'dead-module' }])
+  assert.equal(candidate.groups, 1)
+  assert.equal(candidate.remaining, 1)
+  assert.equal(candidate.emptyAfter, false)
+})
+
+test('cleanup never mutates the input plugins tree', () => {
+  const plugins = [
+    { id: 'legacy', name: 'removed-module' },
+    { id: 'group', name: 'cordis:group', group: true, config: [{ id: 'inner', name: 'removed-module' }] },
+    { id: 'keep', name: 'ok-module' },
+  ]
+  const snapshot = JSON.stringify(plugins)
+  const plan = pruneInvalidRows(plugins, new Set(['removed-module']))
+  assert.equal(JSON.stringify(plugins), snapshot)
+  assert.notEqual(plan.plugins, plugins)
+  assert.deepEqual(plan.plugins.map((row) => row.id), ['keep'])
+  assert.equal(plugins[1].config.length, 1, 'the nested config array keeps its original contents')
+  assert.equal(plugins[1].config[0].name, 'removed-module')
 })
 console.log(`
 ${passed} checks passed`)

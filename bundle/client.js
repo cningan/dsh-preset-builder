@@ -156,6 +156,24 @@ window.__ModuleLoader__.load({
       healthNotRegistered: '没有注册到 Loader：{detail}',
       healthBuiltinAdded: '内置预设新增了 {n} 行：{ids}',
       healthBuiltinRemoved: '内置预设不再声明 {n} 行：{ids}',
+      cleanupButton: '清理旧预设',
+      cleanupTitle: '清理旧预设',
+      cleanupHint: '只列出与当前 DSH 版本不兼容的旧预设。清理只移除引用了已不存在插件的行（空组一并移除），不会自动生成或改写其它行。删除按声明位置处理：自建预设删除，覆盖的内置或插件预设还原原声明，其它层声明的预设写入禁用标记。',
+      cleanupDirty: '有未保存改动，先保存或放弃后再清理。',
+      cleanupSelectAll: '全选',
+      cleanupRows: '失效行：{n} 行',
+      cleanupGroups: '将一并移除 {n} 个空组',
+      cleanupEmptyAfter: '清理后该预设将没有剩余行。',
+      cleanupLocked: '已锁定，解锁后才能清理。',
+      cleanupPrune: '清理所选失效行',
+      cleanupDelete: '删除所选预设',
+      cleanupDeleteConfirm: '确认删除所选预设',
+      cleanupPruneDone: '已清理 {presets} 个预设，移除 {rows} 行失效引用。',
+      cleanupDeleteDone: '已处理 {presets} 个预设。',
+      cleanupClose: '关闭',
+      cleanupNone: '没有需要清理的旧预设。',
+      cleanupActionResult: '清理结果',
+      cleanupFailed: '清理失败',
       viewStructure: '结构视图',
       viewPackage: '包视图',
       addGroup: '新建组',
@@ -432,6 +450,24 @@ window.__ModuleLoader__.load({
       healthNotRegistered: 'Not registered by the Loader: {detail}',
       healthBuiltinAdded: 'The built-in preset gained {n} row(s): {ids}',
       healthBuiltinRemoved: 'The built-in preset no longer declares {n} row(s): {ids}',
+      cleanupButton: 'Clean up presets',
+      cleanupTitle: 'Clean up old presets',
+      cleanupHint: 'Lists only old presets incompatible with the current DSH version. Cleanup removes only rows that reference plugins no longer installed (empty groups are removed with them) and never creates or rewrites other rows. Delete follows where the declaration lives: created presets are deleted, overridden built-in or plugin presets are restored, and presets declared by another layer are disabled.',
+      cleanupDirty: 'There are unsaved changes. Save or discard them before cleaning up.',
+      cleanupSelectAll: 'Select all',
+      cleanupRows: 'Stale rows: {n}',
+      cleanupGroups: 'Removes {n} empty group(s)',
+      cleanupEmptyAfter: 'After cleanup this preset will have no rows left.',
+      cleanupLocked: 'Locked — unlock it before cleaning up.',
+      cleanupPrune: 'Clean selected stale rows',
+      cleanupDelete: 'Delete selected presets',
+      cleanupDeleteConfirm: 'Confirm deleting selected presets',
+      cleanupPruneDone: 'Cleaned {presets} preset(s), removing {rows} stale reference(s).',
+      cleanupDeleteDone: 'Processed {presets} preset(s).',
+      cleanupClose: 'Close',
+      cleanupNone: 'No old presets to clean up.',
+      cleanupActionResult: 'Cleanup result',
+      cleanupFailed: 'Cleanup failed',
       viewStructure: 'Structure',
       viewPackage: 'Packages',
       addGroup: 'Add group',
@@ -1575,6 +1611,13 @@ window.__ModuleLoader__.load({
           ? { overrideRowId: preset.rowId }
           : {}),
       }
+    }
+
+    function cleanupDefaultSelection(candidates) {
+      return (Array.isArray(candidates) ? candidates : [])
+        .filter((candidate) => candidate !== null && typeof candidate === 'object'
+          && candidate.locked !== true && typeof candidate.id === 'string')
+        .map((candidate) => candidate.id)
     }
 
     /** A working copy of one Host preset row, as the draft column holds it. */
@@ -3058,6 +3101,11 @@ window.__ModuleLoader__.load({
       const [tab, setTab] = React.useState(() => memoryOneOf(remembered.tab, MEMORY_TABS, 'compose'))
       const [menuOpen, setMenuOpen] = React.useState(false)
       const [healthOpen, setHealthOpen] = React.useState(false)
+      const [cleanupOpen, setCleanupOpen] = React.useState(false)
+      const [cleanupSelected, setCleanupSelected] = React.useState([])
+      const [cleanupConfirm, setCleanupConfirm] = React.useState(false)
+      const [cleanupResult, setCleanupResult] = React.useState(null)
+      const [cleaning, setCleaning] = React.useState(false)
       const [saving, setSaving] = React.useState(false)
       const [notice, setNotice] = React.useState(null)
       const [status, setStatus] = React.useState(() => warm === null ? { phase: 'loading', message: '' } : { phase: 'ready', message: '' })
@@ -3077,6 +3125,10 @@ window.__ModuleLoader__.load({
       useScrollMemory(rootRef, state !== null)
 
       const dirty = React.useMemo(() => JSON.stringify(draft) !== JSON.stringify(saved), [draft, saved])
+      const cleanupCandidates = React.useMemo(() => {
+        const candidates = state?.cleanup?.candidates
+        return Array.isArray(candidates) ? candidates : []
+      }, [state])
 
       // Read by `load` and handed to the next mount, so that switching panels
       // neither discards unsaved drafts nor forgets the dirty baseline.
@@ -3119,8 +3171,10 @@ window.__ModuleLoader__.load({
             ? current
             : ((body.presets ?? []).find((preset) => preset.kind !== 'builtin')?.id ?? (body.presets ?? [])[0]?.id ?? null))
           setStatus({ phase: 'ready', message: '' })
+          return body
         } catch (cause) {
           setStatus({ phase: 'error', message: String(cause && cause.message ? cause.message : cause) })
+          return null
         }
       }, [])
 
@@ -3176,6 +3230,15 @@ window.__ModuleLoader__.load({
       // two-dimension model those chips just established.
       const healthOf = (id) => (health?.entries ?? []).find((entry) => entry.id === id) ?? null
       const healthErrorsOf = (id) => (healthOf(id)?.issues ?? []).filter((issue) => issue.severity === 'error').length
+      const cleanupUnlocked = cleanupCandidates.filter((candidate) => candidate.locked !== true)
+      const cleanupSelection = cleanupSelected.filter((id) => cleanupUnlocked.some((candidate) => candidate.id === id))
+      const cleanupAllSelected = cleanupUnlocked.length > 0 && cleanupUnlocked.every((candidate) => cleanupSelection.includes(candidate.id))
+      const cleanupBusy = cleaning || saving
+      const cleanupCanRun = cleanupSelection.length > 0 && !dirty && !cleanupBusy
+
+      React.useEffect(() => {
+        if (dirty) setCleanupConfirm(false)
+      }, [dirty])
 
       /**
        * Seed a draft entry from the Host row before the first edit, so a preset
@@ -3445,6 +3508,81 @@ window.__ModuleLoader__.load({
         setSelectedId((current) => saved.some((preset) => preset.id === current) ? current : (saved[0]?.id ?? null))
       }
 
+      const openCleanup = () => {
+        setCleanupSelected(cleanupDefaultSelection(cleanupCandidates))
+        setCleanupConfirm(false)
+        setCleanupResult(null)
+        setCleanupOpen(true)
+      }
+
+      const closeCleanup = () => {
+        setCleanupOpen(false)
+        setCleanupSelected([])
+        setCleanupConfirm(false)
+        setCleanupResult(null)
+      }
+
+      const toggleCleanupOpen = () => {
+        if (cleanupOpen) closeCleanup()
+        else openCleanup()
+      }
+
+      const toggleCleanupCandidate = (id) => {
+        setCleanupSelected((prev) => prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id])
+        setCleanupConfirm(false)
+      }
+
+      const toggleCleanupAll = () => {
+        setCleanupSelected(cleanupAllSelected ? [] : cleanupUnlocked.map((candidate) => candidate.id))
+        setCleanupConfirm(false)
+      }
+
+      const openCleanupPreset = (id) => {
+        setSelectedId(id)
+        setPage('standard')
+        closeCleanup()
+      }
+
+      const runCleanup = async (mode) => {
+        if (cleanupSelection.length === 0 || dirty || cleanupBusy) return
+        const ids = cleanupSelection
+        setCleaning(true)
+        setCleanupConfirm(false)
+        setCleanupResult(null)
+        try {
+          const body = await requestJson('/presets/cleanup', {
+            method: 'POST',
+            body: JSON.stringify({ revision: baseRevision, ids, mode }),
+          })
+          const changed = Array.isArray(body?.changed) ? body.changed : []
+          const text = mode === 'prune'
+            ? t('cleanupPruneDone', {
+                presets: changed.length,
+                rows: changed.reduce((sum, item) => sum + (Array.isArray(item?.rows) ? item.rows.length : 0), 0),
+              })
+            : t('cleanupDeleteDone', { presets: changed.length })
+          const next = await load()
+          setCleanupResult({ kind: 'ok', text })
+          setCleanupSelected(cleanupDefaultSelection(next?.cleanup?.candidates))
+          setCleanupConfirm(false)
+        } catch (cause) {
+          const body = cause && cause.body
+          if (body?.conflict === true) {
+            setCleanupResult({ kind: 'error', text: t('conflict') })
+            const next = await load()
+            setCleanupSelected(cleanupDefaultSelection(next?.cleanup?.candidates))
+          } else {
+            const detail = Array.isArray(body?.problems) && body.problems.length > 0
+              ? body.problems.join('; ')
+              : String(cause && cause.message ? cause.message : cause)
+            setCleanupResult({ kind: 'error', text: t('cleanupFailed') + ': ' + detail })
+          }
+          setCleanupConfirm(false)
+        } finally {
+          setCleaning(false)
+        }
+      }
+
       const toggleRow = (presetId, rowId) => mutatePlugins(presetId, (plugins) => {
         const found = locate(plugins, rowId)
         if (found === undefined) return
@@ -3700,6 +3838,13 @@ window.__ModuleLoader__.load({
                   onClick: () => setHealthOpen(!healthOpen),
                 }, t('healthCheck'), health.errors > 0 ? h('span', { style: styles.badgeError }, health.errors) : null)
               : null,
+            cleanupCandidates.length > 0
+              ? h('button', {
+                  type: 'button', 'aria-label': t('cleanupButton'), title: t('cleanupTitle'),
+                  style: styles.button,
+                  onClick: toggleCleanupOpen,
+                }, t('cleanupButton'))
+              : null,
             page === 'standard'
               ? h('button', {
                   type: 'button', 'aria-label': t('drawerToggle'), 'aria-pressed': drawerOpen,
@@ -3754,6 +3899,105 @@ window.__ModuleLoader__.load({
                           : 'color-mix(in srgb, var(--ps-warn) 72%, currentColor)',
                       },
                     }, h('span', { style: { ...styles.dot, width: 5, height: 5 } }), healthIssueText(t, issue))))))
+          : null,
+        cleanupOpen
+          ? h('div', { className: 'ps-cleanup', role: 'region', 'aria-label': t('cleanupTitle'), style: { ...styles.card, margin: '0 12px 10px', gap: 8 } },
+              h('div', { style: styles.toolbar },
+                h('span', { style: { fontWeight: 650 } }, t('cleanupTitle')),
+                h('span', { style: { flex: '1 1 auto' } }),
+                h('button', { type: 'button', className: 'ps-cleanup-close', style: styles.buttonGhost, onClick: closeCleanup }, t('cleanupClose'))),
+              h('div', { style: { ...styles.muted, lineHeight: 1.55 } }, t('cleanupHint')),
+              dirty
+                ? h('div', { className: 'ps-cleanup-dirty', style: styles.inactiveWarnBox }, t('cleanupDirty'))
+                : null,
+              cleanupCandidates.length === 0
+                ? h('div', { style: styles.muted }, t('cleanupNone'))
+                : h(React.Fragment, null,
+                    h('div', { style: styles.toolbar },
+                      h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, opacity: 0.78 } },
+                        h('input', {
+                          type: 'checkbox',
+                          'aria-label': t('cleanupSelectAll'),
+                          checked: cleanupAllSelected,
+                          disabled: cleanupUnlocked.length === 0 || cleanupBusy,
+                          ref: (node) => { if (node) node.indeterminate = cleanupSelection.length > 0 && !cleanupAllSelected },
+                          onChange: toggleCleanupAll,
+                        }),
+                        t('cleanupSelectAll')),
+                      h('span', { style: { flex: '1 1 auto' } }),
+                      h('button', {
+                        type: 'button', className: 'ps-cleanup-prune', style: styles.button,
+                        disabled: !cleanupCanRun, onClick: () => void runCleanup('prune'),
+                      }, t('cleanupPrune')),
+                      h('button', {
+                        type: 'button', className: 'ps-cleanup-delete',
+                        'data-confirm': cleanupConfirm ? 'true' : 'false',
+                        style: {
+                          ...styles.button,
+                          ...(cleanupConfirm ? { borderColor: 'color-mix(in srgb, var(--ps-danger) 55%, transparent)' } : {}),
+                        },
+                        disabled: !cleanupCanRun,
+                        onClick: () => {
+                          if (cleanupConfirm) void runCleanup('delete')
+                          else setCleanupConfirm(true)
+                        },
+                      }, t(cleanupConfirm ? 'cleanupDeleteConfirm' : 'cleanupDelete'))),
+                    h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                      cleanupCandidates.map((candidate) => {
+                        const rows = Array.isArray(candidate.rows) ? candidate.rows : []
+                        const modules = rows
+                          .map((row) => row !== null && typeof row === 'object'
+                            ? (typeof row.module === 'string' && row.module.length > 0 ? row.module : (typeof row.id === 'string' ? row.id : ''))
+                            : '')
+                          .filter((value) => value.length > 0)
+                        const selected = cleanupSelection.includes(candidate.id)
+                        const locked = candidate.locked === true
+                        return h('div', {
+                          key: candidate.id, className: 'ps-cleanup-item', 'data-preset-id': candidate.id,
+                          style: { ...styles.rowLine, alignItems: 'flex-start', flexWrap: 'nowrap' },
+                        },
+                          h('input', {
+                            type: 'checkbox',
+                            'aria-label': candidate.name || candidate.id,
+                            checked: selected,
+                            disabled: locked || cleanupBusy,
+                            onChange: () => toggleCleanupCandidate(candidate.id),
+                            style: { marginTop: 3 },
+                          }),
+                          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: '1 1 auto' } },
+                            h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+                              h('button', {
+                                type: 'button', className: 'ps-cleanup-name',
+                                style: { ...styles.buttonGhost, padding: 0, fontSize: 12.5, fontWeight: 600, opacity: locked ? 0.62 : 1 },
+                                onClick: () => openCleanupPreset(candidate.id),
+                              }, candidate.name || candidate.id),
+                              h('code', { style: styles.code }, candidate.id)),
+                            h('div', { style: { fontSize: 11.5, opacity: 0.72, lineHeight: 1.45, wordBreak: 'break-word' } },
+                              t('cleanupRows', { n: rows.length }) + (modules.length > 0 ? ' · ' + modules.join(', ') : '')),
+                            typeof candidate.groups === 'number' && candidate.groups > 0
+                              ? h('div', { style: { fontSize: 11.5, opacity: 0.72 } }, t('cleanupGroups', { n: candidate.groups }))
+                              : null,
+                            candidate.emptyAfter === true
+                              ? h('div', { style: { fontSize: 11.5, color: 'color-mix(in srgb, var(--ps-warn) 78%, currentColor)' } }, t('cleanupEmptyAfter'))
+                              : null,
+                            locked
+                              ? h('div', { style: { fontSize: 11.5, color: 'color-mix(in srgb, var(--ps-danger) 72%, currentColor)' } }, t('cleanupLocked'))
+                              : null))
+                      }))),
+              cleanupResult !== null
+                ? h('div', {
+                    className: 'ps-cleanup-result',
+                    role: cleanupResult.kind === 'error' ? 'alert' : 'status',
+                    'aria-label': t('cleanupActionResult'),
+                    style: cleanupResult.kind === 'error'
+                      ? { ...styles.errorBox, color: 'color-mix(in srgb, var(--ps-danger) 78%, currentColor)' }
+                      : {
+                          ...styles.card, padding: '7px 10px', fontSize: 12,
+                          borderColor: 'color-mix(in srgb, var(--ps-ok) 45%, transparent)',
+                          background: 'color-mix(in srgb, var(--ps-ok) 8%, Canvas)',
+                        },
+                  }, cleanupResult.text)
+                : null)
           : null,
         h('div', { style: styles.body },
           page === 'standard'

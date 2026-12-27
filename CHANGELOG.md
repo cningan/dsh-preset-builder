@@ -1,5 +1,19 @@
 # 变更记录
 
+## 0.11.0 — 适配 DSH 0.4；显式清理旧预设
+
+- **适配 DSH 0.4.0-rc.1**：宿主区间（0.3.0-rc.1 → 0.4.0-rc.1）的变化要点与逐项证据见 [docs/upgrade-0.4.md](docs/upgrade-0.4.md)。结论：工坊代码基本免改——内置预设名单仍从安装目录动态读取（standard / chat / ptc / minimal / cordis 五个），声明格式未变，`probePresets` 已按 `Promise<dispose>` 处理，Web 路由沿用宿主默认 `auth: 'required'`，在已认证的桌面/Web 界面内正常。要处理的是旧预设数据里的失效引用：真实 profile 的 `ptc-mini`、`cordis-ptc` 仍带 `@deepseek-ai/dsh-workflow-ptc`、`@deepseek-ai/dsh-tool-workflow`（`disabled: true`），健康检查报 `missing`，而 0.4 已移除这两个包；这是数据问题，不是插件代码回归。
+- **修复 UI 冒烟滚动断言**：`PAGE_SCROLL = 900` 硬编码在 0.4 对比页（实际最大滚动 880）下导致「首帧就在记录位置」筛不到可达帧；阈值改为实际 `scrolled.top`（两处），不再写死 900。隔离冒烟通过，无 warnings、无 page errors。
+- **新增「清理旧预设」（显式清理，不做兼容层）**：
+  - **候选判定**：只取健康检查的 `missing`（包不存在/无根入口）与 `not-a-plugin`（包存在但无根模块入口）；`unreadable` 读取失败不是缺失证据，不纳入。`GET /state` 新增 `cleanup.candidates`（`id, name, kind, managed, overridden, locked, editable, rows:[{id,module}], groups, remaining, emptyAfter`）；只列可编辑预设，锁定的仍列出但界面禁用操作。
+  - **剪除（prune）**：`pruneInvalidRows` 递归处理 `cordis:group`，只删除命中失效模块的叶子行（`disabled` 行/条件行同样按模块判定），不改入参；原本非空、剪后为空的组整体移除并计入 `removedGroups`，原本空组保留；其它行原样保留。已有托管条目更新 `plugins`，外部/内置声明写覆盖行（内置预设先按来源文件求值 `!!js` 配置）；写盘前只对发生变更的预设做预挂载校验（`probePresets`），失败不写。不会自动补入 0.4 内置预设新增的行。
+  - **删除（delete）**：按声明位置处理——自建预设移除插入行（`delete`）、覆盖条目移除覆盖行恢复当前原声明（`revert`）、外部声明写禁用墓碑（`disable`）；锁定的跳过（`skipped: locked`），不可编辑的跳过；无变更不写盘。
+  - **HTTP 契约**：`POST /plugins/preset-studio/presets/cleanup`，请求 `{ revision, ids, mode: 'prune' | 'delete' }`；响应带 `ok`、`mode`、`changed`、`skipped`、`revision`、`applied`/`appliedNow`；revision 冲突返回 `{ ok: false, conflict: true }`；复用 `applyAndReconcile`（写盘 → HMR reconcile → 失败回滚）。
+  - **UI**：顶栏只在 `state.cleanup.candidates.length > 0` 时出现「清理旧预设」按钮（aria-label 同名）；面板 `.ps-cleanup` 说明只移除失效行（空组一并移除）、不自动生成或改写其它行、删除按声明位置处理；默认全选未锁定候选，锁定项 checkbox 禁用并提示；两个动作「清理所选失效行」与「删除所选预设」，删除采用两段确认（第一次变「确认删除所选预设」，第二次才执行，无浏览器 confirm 弹窗）；存在未保存草稿（dirty）时禁用并提示先保存/放弃；成功后结果区显示「已清理 N 个预设，移除 M 行失效引用。」或「已处理 N 个预设。」并重读 `/state`，面板保持打开（候选清空时显示「没有需要清理的旧预设。」），顶栏按钮在候选为空时消失；失败/冲突显示在结果区；点击候选名可跳到标准页对应预设。
+  - **明确不做**：不做旧预设兼容层、不自动迁移、不自动生成新预设、不自动替换或猜测替代包；不迁移 `config.mode`、`executionMode`、`scriptPersistence`、`replScoped` 等旧配置键；不把 0.4 内置预设新增的行自动补进旧预设。兼容与迁移只保留为显式清理/删除。
+  - **真实 profile 推演**：只读推演显示 `ptc-mini`、`cordis-ptc` 各会移除 2 行失效引用、其余 24 个顶层行保留；未在真实 profile 实际执行清理。
+- **测试**：`test/unit.mjs` 60 → 68 项（新增 8 项清理纯函数测试）；`bundle/` 的 `npm run check` 通过（含 `node --check lib/cleanup.mjs`）。UI 冒烟新增清理端到端断言：种入 `legacy-cleanup` / `legacy-delete`、打开面板、只选一个执行 prune 并验证只删该预设的失效行、另一个两段确认删除、删除后该预设消失且健康检查 `errors: 0`、候选清空、顶栏入口消失、面板可关闭、1366px 无横向溢出、page errors 为空。
+
 ## 0.10.2 — 界面改版：先让信息看得懂
 
 - **包抽屉可以收起**：标准页顶栏的包图标切换右栏，收起后编辑区直接拿走那 332px——在 1366px 的窗口里，这是「挤」与「不挤」的差别。状态记进 `dsh.preset-studio.view.v1` 的 `drawerOpen`，切面板和整页刷新都保持。
